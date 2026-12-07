@@ -4,6 +4,7 @@ import (
 	"strings"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -62,45 +63,40 @@ func (app *app) moreShortcuts() []shortcut {
 	return out
 }
 
-func (app *app) shortcutsModal(ctx *ui.Context) {
-	theme := ctx.Theme()
-	if !app.shortcutsOpen {
-		return
-	}
+func (app *app) shortcutsModal() {
 	section := func(title string, list []shortcut) {
-		ui.Column(ctx.Key(title)).Gap(theme.Space(1.5)).Children(func() {
-			smallLabel(ctx, title)
+		ui.Column().Style(style.Gap(space(1.5))).Children(func() {
+			smallLabel(title)
 			for _, s := range list {
-				ui.Row(ctx.Key(s.keys + s.does)).Gap(theme.Space(4)).AlignItems(ui.Start).Children(func() {
-					ui.Text(ctx, s.does).Grow(1).Shrink(1)
-					codeText(ctx, s.keys).Shrink(0)
+				ui.Row().Style(style.Gap(space(4)), style.Align(style.Start)).Children(func() {
+					ui.Text(s.does).Style(style.Grow(1), style.Shrink(1))
+					codeText(s.keys).Style(style.NoShrink(true))
 				})
 			}
 		})
 	}
-	ui.Modal(ctx, &app.shortcutsOpen, func() {
-		ui.Column(ctx).Width(560).Shrink(1).MinHeight(0).Children(func() {
-			heading(ctx, "Keyboard shortcuts").Padding(0, 0, theme.Space(3.5), 0)
-			ui.Scroll(ctx).Shrink(1).MinHeight(0).FillWidth().Children(func() {
-				ui.Column(ctx).Gap(theme.Space(4.5)).PaddingEnd(theme.Space(1)).Children(func() {
-					menus, keys := app.menuShortcuts(app.menu())
-					for i, m := range menus {
-						section(m+" menu", keys[i])
-					}
-					if more := app.moreShortcuts(); len(more) > 0 {
-						section("Other commands", more)
-					}
-					section("In the window", app.otherKeys())
-				})
-			})
-			ui.Row(ctx).Gap(theme.Space(2)).AlignItems(ui.Center).Padding(theme.Space(3.5), 0, 0, 0).Children(func() {
-				if ui.Button(ctx, "Change shortcuts…").Clicked() {
-					app.shortcutsOpen = false
-					app.openSettingsTab(shortcutsTab)
+	ui.Dialog(app.shortcutsOpen, func(panel ui.Element) {
+		panel.Label("Keyboard shortcuts").Style(style.Width(600), style.MaxWidth(style.Percent(100)), style.MaxHeight(style.Percent(100)))
+		heading("Keyboard shortcuts")
+		ui.ScrollView().Style(style.Shrink(1), style.MinHeight(0), style.Width(style.Fill)).Children(func() {
+			ui.Column().Style(style.Gap(space(4.5)), style.PaddingEnd(space(1))).Children(func() {
+				menus, keys := app.menuShortcuts(app.menu())
+				for i, m := range menus {
+					section(m+" menu", keys[i])
 				}
-				ui.Spacer(ctx)
-				app.takeFocus(ui.PrimaryButton(ctx, "Done").Tooltip("Escape").AutoFocus().OnClick(func() { app.shortcutsOpen = false }), "shortcuts")
+				if more := app.moreShortcuts(); len(more) > 0 {
+					section("Other commands", more)
+				}
+				section("In the window", app.otherKeys())
 			})
+		})
+		ui.Row().Style(style.Gap(space(2)), style.Align(style.Center)).Children(func() {
+			ui.Button("Change shortcuts…").OnClick(app.do(func() {
+				app.shortcutsOpen.Set(false)
+				app.openSettingsTab(shortcutsTab)
+			}))
+			ui.Spacer()
+			ui.PrimaryButton("Done").AutoFocus().OnClick(func() { app.shortcutsOpen.Set(false) })
 		})
 	})
 }

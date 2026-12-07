@@ -6,6 +6,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/psd-coder/agentdiff/internal/agent"
@@ -39,37 +40,50 @@ func (app *app) logTargetLabel() string {
 	return app.rev.Thread(app.logTarget).Anchor.Label()
 }
 
-func (app *app) logPanel(ctx *ui.Context) {
-	theme := ctx.Theme()
-	rev := app.rev
-	panelFrame(ctx).Children(func() {
-		panelBar(ctx).Children(func() {
-			ui.Text(ctx, "Agent log").Bold()
-			caption(ctx, app.logTargetLabel()).SingleLine().Shrink(1).Grow(1)
-			if total, ok := app.logUsage(); ok {
-				label, tip := agent.Count(total.Total())+" tokens processed", total.String()
-				if spent, ok := spentContext(app.logsOf(rev), app.inLog); ok {
-					label = agent.Count(spent) + " tokens of context"
-					tip = "The context the runs built up. A run that resumes or forks an earlier session starts with its context, so it counts only what it added.\n" + tip
-				}
-				caption(ctx, label).Tooltip(tip)
+// usageLabel is what the runs in the log panel spent, and its tooltip.
+type usageLabel struct{ label, tip string }
+
+func (app *app) usageLabel() usageLabel {
+	total, ok := app.logUsage()
+	if !ok {
+		return usageLabel{}
+	}
+	label, tip := agent.Count(total.Total())+" tokens processed", total.String()
+	if spent, ok := spentContext(app.logsOf(app.rev), app.inLog); ok {
+		label = agent.Count(spent) + " tokens of context"
+		tip = "The context the runs built up. A run that resumes or forks an earlier session starts with its context, so it counts only what it added.\n" + tip
+	}
+	return usageLabel{label, tip}
+}
+
+func (app *app) logPanel() {
+	runs := live(app, func() []*logRun {
+		var shown []*logRun
+		for _, r := range app.logsOf(app.rev) {
+			if app.inLog(r) {
+				shown = append(shown, r)
 			}
-			app.cmdButton(ctx, "log-show-all", "", "Show all")
-			app.cmdButton(ctx, "close-log", "", "Close")
+		}
+		return shown
+	})
+	panelFrame().Children(func() {
+		panelBar().Children(func() {
+			ui.Text("Agent log").Style(style.FontWeight(style.Bold))
+			caption(live(app, app.logTargetLabel)).Style(style.SingleLine(true), style.Shrink(1), style.Grow(1))
+			part(app, app.usageLabel, func(usage usageLabel) {
+				if usage.label != "" {
+					caption(usage.label).Tooltip(usage.tip)
+				}
+			})
+			app.cmdButton("log-show-all", "", "Show all")
+			app.cmdButton("close-log", "", "Close")
 		})
-		ui.Scroll(ctx).Grow(1).FillWidth().Children(func() {
-			ui.Column(ctx).Gap(theme.Space(1.5)).Padding(theme.Space(2.5), theme.Space(3)).Children(func() {
-				shownRuns := 0
-				for _, r := range app.logsOf(rev) {
-					if !app.inLog(r) {
-						continue
-					}
-					shownRuns++
-					app.runView(ctx, r)
-				}
-				if shownRuns == 0 {
-					ui.Text(ctx, "No agent runs yet. Every overview and every question to the agent adds a run here, with the command, the prompt and all the agent's steps.").TextColor(theme.TextMuted)
-				}
+		ui.ScrollView().Style(style.Grow(1), style.MinHeight(0), style.Width(style.Fill)).Children(func() {
+			ui.Column().Style(style.Gap(space(1.5)), style.Padding(space(2.5), space(3))).Children(func() {
+				ui.For(runs, func(run *logRun) *logRun { return run }, app.runView)
+				ui.Show(func() bool { return len(runs()) == 0 }, func() {
+					ui.Text("No agent runs yet. Every overview and every question to the agent adds a run here, with the command, the prompt and all the agent's steps.").Style(style.TextColor(style.Palette.TextMuted))
+				})
 			})
 		})
 	})
@@ -141,74 +155,83 @@ func resumedRun(runs []*logRun, run *logRun) *logRun {
 	return found
 }
 
-func (app *app) runView(ctx *ui.Context, run *logRun) {
-	theme := ctx.Theme()
+func (app *app) runView(run *logRun) {
 	rev := app.rev
-	ui.Collapsible(ctx.Key("run-"+run.info.ID), run.label(), &run.open, func() {
-		if !run.loaded {
+	open := bound(app, func() bool { return run.open })
+	ui.Watch(open.Get, func(now, _ bool) {
+		run.open = now
+		if now && !run.loaded && !run.loading {
 			app.loadRun(rev, run)
+			app.changed()
 		}
-		ui.Column(ctx).Gap(theme.Space(2)).Padding(theme.Space(1), 0, theme.Space(2), 0).Children(func() {
-			if run.info.Note != "" {
-				caption(ctx, run.info.Note).MaxLines(2)
-			}
+	})
+	label := live(app, run.label)
+	fold := ui.CollapsibleBase(open)
+	fold.Trigger.Label(label).Style(style.Gap(space(1.5)), style.Padding(space(1), 0), style.Align(style.Center)).Children(func() {
+		disclosureArrow(open)
+		ui.Text(label).Style(style.SingleLine(true), style.Shrink(1))
+	})
+	fold.Panel(func(panel ui.Element) {
+		panel.Style(style.Gap(space(2)), style.Padding(space(1), 0, space(2), space(5)))
+		if run.info.Note != "" {
+			caption(run.info.Note).Style(style.MaxLines(2))
+		}
+		app.noteLine(func() string {
 			if usage := run.info.Usage; usage != nil {
-				caption(ctx, usage.String())
+				return usage.String()
 			}
-			ui.Row(ctx).Gap(theme.Space(2)).Children(func() {
-				ui.Button(ctx, "Copy").Disabled(!run.loaded).OnClick(func() {
-					copyText(ctx, run.text(), "Run log copied")
-				})
-				if app.win != nil {
-					path := app.store.RunPath(rev.Repo, rev.Scope, run.info.ID)
-					ui.Button(ctx, "Show file").Tooltip(path).OnClick(func() { mygo.Shell.ShowItemInFolder(path) })
-				}
+			return ""
+		})
+		ui.Row().Style(style.Gap(space(2))).Children(func() {
+			ui.Button("Copy").Disabled(live(app, func() bool { return !run.loaded })).OnClick(func() {
+				copyText(run.text(), "Run log copied")
 			})
-			if run.err != "" {
-				errorText(ctx, run.err)
-			}
-			if run.loading {
-				ui.Spinner(ctx).Size(12, 12)
-			}
-			for i := range run.items {
-				app.logItemView(ctx.Key(i), &run.items[i])
-			}
-			if run.running {
-				activityLine(ctx, "Running…")
+			if app.win != nil {
+				path := app.store.RunPath(rev.Repo, rev.Scope, run.info.ID)
+				ui.Button("Show file").Tooltip(path).OnClick(func() { mygo.Shell.ShowItemInFolder(path) })
 			}
 		})
+		part(app, func() string { return run.err }, func(err string) {
+			if err != "" {
+				errorText(err)
+			}
+		})
+		ui.Show(live(app, func() bool { return run.loading }), func() { smallSpinner() })
+		// The items of a run only grow, so the place of one is its key.
+		places := live(app, func() []int {
+			places := make([]int, len(run.items))
+			for i := range places {
+				places[i] = i
+			}
+			return places
+		})
+		ui.For(places, func(i int) int { return i }, func(i int) { logItemView(run, i) })
+		ui.Show(live(app, func() bool { return run.running }), func() { activityLine("Running…") })
 	})
 }
 
 // logItemView shows an entry of a run as its title, which opens its
 // detail.
-func (app *app) logItemView(ctx *ui.Context, it *logItem) {
-	theme := ctx.Theme()
-	ui.Column(ctx).Gap(theme.Space(0.5)).Children(func() {
-		var head ui.Element
-		if it.Detail == "" {
-			head = ui.Row(ctx).AlignItems(ui.Center)
-		} else {
-			head = ghostButton(ctx).Justify(ui.Start).Expanded(it.expanded).Label(it.Title)
+func logItemView(run *logRun, index int) {
+	it := run.items[index]
+	open := ui.NewSignal(it.expanded)
+	ui.Column().Style(style.Gap(space(0.5))).Children(func() {
+		head := ui.Row().Style(style.Align(style.Center))
+		if it.Detail != "" {
+			head = ghostButton().Style(style.Justify(style.Start)).Expanded(open).Label(it.Title).OnClick(func() {
+				open.Set(!open.Peek())
+				run.items[index].expanded = open.Peek()
+			})
 		}
-		head.Gap(theme.Space(2)).Padding(theme.Space(0.5), theme.Space(1))
-		head.Children(func() {
-			arrow := disclosureArrow(ctx, it.expanded)
-			if it.Detail == "" {
-				arrow.Invisible()
-			}
-			ui.Text(ctx, it.time.Format("15:04:05")).Font(monoFont).FontSize(fontTiny).TextColor(theme.TextMuted)
-			title := ui.Text(ctx, it.Title).FontSize(fontSmall).Bold().SingleLine().Shrink(1).Grow(1)
+		head.Style(style.Gap(space(2)), style.Padding(space(0.5), space(1))).Children(func() {
+			disclosureArrow(open).Style(style.Invisible(it.Detail == ""))
+			ui.Text(it.time.Format("15:04:05")).Style(style.Font(monoFont), style.FontSize(fontTiny), style.TextColor(style.Palette.TextMuted))
+			title := ui.Text(it.Title).Style(style.FontSize(fontSmall), style.FontWeight(style.Bold), style.SingleLine(true), style.Shrink(1), style.Grow(1))
 			if it.Failed {
-				title.TextColor(theme.Danger)
+				title.Style(style.TextColor(style.Palette.Danger))
 			}
 		})
-		if it.Detail != "" && head.Clicked() {
-			it.expanded = !it.expanded
-		}
-		if it.Detail != "" && it.expanded {
-			codeQuote(ctx, clip(it.Detail)).FontSize(fontTiny)
-		}
+		ui.Show(open, func() { codeQuote(clip(it.Detail)).Style(style.FontSize(fontTiny)) })
 	})
 }
 

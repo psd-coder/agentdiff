@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown"
 
@@ -18,51 +19,69 @@ import (
 // staleBanner warns when a version of the overview was written for other
 // changes. For the latest, it names the commit that holds those changes
 // now.
-func (app *app) staleBanner(ctx *ui.Context, ov *review.Overview) {
-	theme := ctx.Theme()
-	if app.freshnessOf(ov) != overviewStale {
-		return
-	}
-	warningBox(ctx).Gap(theme.Space(2.5)).Children(func() {
-		ui.Text(ctx, staleText(ov.Drift(app.fp.Files)))
-		if sha := app.movedTo; sha != "" && ov == app.rev.Overview {
-			ui.Row(ctx).Gap(theme.Space(2.5)).AlignItems(ui.Center).Children(func() {
-				ui.Text(ctx, "Those changes are now commit "+shortSHA(sha)+". The review moves there when you open it.").Grow(1).Shrink(1)
-				app.cmdPrimaryButton(ctx, "open-moved-commit", "", "Open commit")
-			})
+func (app *app) staleBanner(version func() *review.Overview) {
+	type stale struct{ text, moved string }
+	read := func() stale {
+		ov := version()
+		if app.freshnessOf(ov) != overviewStale {
+			return stale{}
 		}
+		out := stale{text: staleText(ov.Drift(app.fp.Files))}
+		if ov == app.rev.Overview {
+			out.moved = app.movedTo
+		}
+		return out
+	}
+	part(app, read, func(m stale) {
+		if m.text == "" {
+			return
+		}
+		warningBox().Style(style.Gap(space(2.5))).Children(func() {
+			ui.Text(m.text)
+			if m.moved != "" {
+				ui.Row().Style(style.Gap(space(2.5)), style.Align(style.Center)).Children(func() {
+					ui.Text("Those changes are now commit "+shortSHA(m.moved)+". The review moves there when you open it.").Style(style.Grow(1), style.Shrink(1))
+					app.cmdPrimaryButton("open-moved-commit", "", "Open commit")
+				})
+			}
+		})
 	})
 }
 
 // repoPromptsNote names the prompt files of the repository that the runs
 // send in place of the prompts in the settings.
-func (app *app) repoPromptsNote(ctx *ui.Context) {
-	var files []string
-	for _, t := range review.Templates {
-		if _, ok := app.repoPrompts[t.Name]; ok {
-			files = append(files, repoPromptFile(t.Name))
+func (app *app) repoPromptsNote() {
+	read := func() []string {
+		var files []string
+		for _, t := range review.Templates {
+			if _, ok := app.repoPrompts[t.Name]; ok {
+				files = append(files, repoPromptFile(t.Name))
+			}
 		}
+		return files
 	}
-	if len(files) == 0 {
-		return
-	}
-	warningBox(ctx).Children(func() {
-		ui.Text(ctx, "The agent runs use the prompts of this repository: "+strings.Join(files, ", ")).Selectable()
+	part(app, read, func(files []string) {
+		if len(files) > 0 {
+			warningBox().Children(func() {
+				ui.Text("The agent runs use the prompts of this repository: " + strings.Join(files, ", ")).Selectable()
+			})
+		}
 	})
 }
 
 // promptBanner warns about the prompt files of the repository that the
 // runs leave out.
-func (app *app) promptBanner(ctx *ui.Context) {
-	theme := ctx.Theme()
-	if len(app.promptProblems) == 0 {
-		return
-	}
-	warningBox(ctx).Gap(theme.Space(1.5)).Children(func() {
-		ui.Text(ctx, "The agent runs use the prompts from the settings in place of these files of the repository:")
-		for _, p := range app.promptProblems {
-			ui.Text(ctx, p).FontSize(fontSmall).Selectable()
+func (app *app) promptBanner() {
+	part(app, func() []string { return slices.Clone(app.promptProblems) }, func(problems []string) {
+		if len(problems) == 0 {
+			return
 		}
+		warningBox().Style(style.Gap(space(1.5))).Children(func() {
+			ui.Text("The agent runs use the prompts from the settings in place of these files of the repository:")
+			for _, p := range problems {
+				ui.Text(p).Style(style.FontSize(fontSmall)).Selectable()
+			}
+		})
 	})
 }
 
@@ -97,35 +116,47 @@ func isAre(count int) string {
 	return "are"
 }
 
+// earlierItem is an archived review in the list of them.
+type earlierItem struct{ id, title, meta string }
+
+// earlierItems are the archived reviews of the uncommitted changes, none
+// for another scope.
+func (app *app) earlierItems() []earlierItem {
+	if app.scope.Kind != gitx.ScopeUncommitted || app.loader.firstLoad() {
+		return nil
+	}
+	var items []earlierItem
+	for _, e := range app.reviews.Earlier() {
+		items = append(items, earlierItem{e.ID(), earlierTitle(e.Rev), strings.Join(app.earlierMeta(e), " · ")})
+	}
+	return items
+}
+
 // earlierList lists the archived reviews of the uncommitted changes.
 // Each one opens on its own page.
-func (app *app) earlierList(ctx *ui.Context) {
-	if app.scope.Kind != gitx.ScopeUncommitted || len(app.reviews.Earlier()) == 0 || app.loader.firstLoad() {
-		return
-	}
-	theme := ctx.Theme()
-	sectionHeading(ctx, "Earlier reviews")
-	ui.Text(ctx, "Reviews of uncommitted changes that are no longer in the working tree. A review comes back here by itself when its changes do.").
-		FontSize(fontSmall).TextColor(theme.TextMuted)
-	for _, e := range app.reviews.Earlier() {
-		row := ui.Row(ctx.Key("earlier-"+e.ID())).Gap(theme.Space(2)).Padding(0, theme.Space(2.5), 0, 0).Radius(radiusBox).Border(1, theme.Border).AlignItems(ui.Center)
-		row.Children(func() {
-			open := ui.ButtonBase(ctx).Grow(1).Shrink(1).Padding(theme.Space(2.5), theme.Space(3.5)).Gap(theme.Space(1)).Column().AlignItems(ui.Stretch)
-			// The whole row shows the hover of its open area, so Delete
-			// keeps its own.
-			if open.Hovered() {
-				row.Background(theme.SurfaceHover)
-			}
-			open.Children(func() {
-				ui.Text(ctx, earlierTitle(e.Rev)).Bold().MaxLines(2)
-				caption(ctx, strings.Join(app.earlierMeta(e), " · ")).SingleLine()
+func (app *app) earlierList() {
+	part(app, app.earlierItems, func(items []earlierItem) {
+		if len(items) == 0 {
+			return
+		}
+		sectionHeading("Earlier reviews")
+		ui.Text("Reviews of uncommitted changes that are no longer in the working tree. A review comes back here by itself when its changes do.").
+			Style(style.FontSize(fontSmall), style.TextColor(style.Palette.TextMuted))
+		for _, item := range items {
+			ui.Row().Style(
+				style.Gap(space(2)), style.Padding(0, space(2.5), 0, 0), style.Radius(radiusBox), style.BorderWidth(1), style.BorderColor(style.Palette.Border),
+				style.Align(style.Center), style.Hover(style.Background(style.Palette.SurfaceHover)),
+			).Children(func() {
+				ui.ButtonBase().Style(style.Grow(1), style.Shrink(1), style.Padding(space(2.5), space(3.5)), style.Gap(space(1)), style.Direction(style.Vertical), style.Align(style.Stretch)).
+					OnClick(app.do(func() { app.nav.goTo(page{kindArchived, item.id}) })).
+					Children(func() {
+						ui.Text(item.title).Style(style.FontWeight(style.Bold), style.MaxLines(2))
+						caption(item.meta).Style(style.SingleLine(true))
+					})
+				app.cmdButton("delete-archived", item.id, "Delete")
 			})
-			if open.Clicked() {
-				app.nav.goTo(page{kindArchived, e.ID()})
-			}
-			app.cmdButton(ctx, "delete-archived", e.ID(), "Delete")
-		})
-	}
+		}
+	})
 }
 
 // earlierTitle is what an archived review is about: the summary of its
@@ -174,187 +205,296 @@ func (app *app) commitName(sha string) string {
 
 // overviewPage shows a version of the overview: the latest for an empty
 // key.
-func (app *app) overviewPage(ctx *ui.Context, key string) {
-	theme := ctx.Theme()
-	cfg := app.cfg.Agent()
-	ov := app.versionOn(page{kindOverview, key})
-	latest := ov == app.rev.Overview
-	var run *agentRun
-	if latest {
-		run = app.runner.run(app.rev, store.TargetOverview)
-	}
-	parent := ""
-	if ov != nil {
-		parent = ov.ID
-	}
-	app.pageScroll(ctx, page{kindOverview, key}).Grow(1).FillWidth().Children(func() {
-		pageColumn(ctx).Gap(theme.Space(4)).Children(func() {
-			ui.Row(ctx).Gap(theme.Space(3)).AlignItems(ui.Center).Children(func() {
-				pageTitle(ctx, "Overview")
-				ui.Spacer(ctx)
-				app.versionSwitcher(ctx, ov)
-				if latest {
-					app.cmdButton(ctx, "stop-overview", "", "Stop")
-					app.moreButton(ctx, "", "regenerate-overview", "overview-log", "", "start-over")
-				} else {
-					app.moreButton(ctx, ov.ID, "regenerate-overview", "overview-log", "", "delete-overview-version")
+func (app *app) overviewPage(key string) {
+	here := page{kindOverview, key}
+	version := func() *review.Overview { return app.versionOn(here) }
+	app.pageScroll(here).Style(style.Grow(1), style.MinHeight(0), style.Width(style.Fill)).Children(func() {
+		pageColumn().Style(style.Gap(space(4))).Children(func() {
+			ui.Row().Style(style.Gap(space(3)), style.Align(style.Center)).Children(func() {
+				pageTitle("Overview")
+				ui.Spacer()
+				app.versionSwitcher(version)
+				// The id of an earlier version, "" for the latest.
+				part(app, func() string { return app.earlierVersionID(version()) }, func(id string) {
+					if id == "" {
+						app.cmdButton("stop-overview", "", "Stop")
+						app.moreButton("", "regenerate-overview", "overview-log", "", "start-over")
+						return
+					}
+					app.moreButton(id, "regenerate-overview", "overview-log", "", "delete-overview-version")
+				})
+			})
+			app.commitMessage()
+			app.summaryLine()
+			app.noteLine(app.adoptedNote)
+			app.repoPromptsNote()
+			app.aheadBanner()
+			app.staleBanner(version)
+			app.promptBanner()
+			part(app, func() overviewBody { return app.overviewBody(version()) }, app.showOverview)
+			part(app, func() string { return app.overviewFailure(version()) }, func(err string) {
+				if err != "" {
+					failureBox(err)
 				}
 			})
-			app.commitMessage(ctx)
-			app.summaryLine(ctx)
-			if from := app.reviews.AdoptedFrom(); from != nil {
-				verb := "Copied"
-				if from.Kind == gitx.ScopeUncommitted || from.Kind == gitx.ScopeArchived {
-					verb = "Moved"
-				}
-				caption(ctx, verb+" here from "+strings.ToLower(from.Label())+", which had the same changes.")
-			}
-			app.repoPromptsNote(ctx)
-			app.aheadBanner(ctx)
-			app.staleBanner(ctx, ov)
-			app.promptBanner(ctx)
-			switch {
-			case app.loader.firstLoad():
-				activityLine(ctx, "Reading changes…")
-			case len(app.files) == 0:
-				emptyState(ctx, "No changes", "There is nothing to review in "+strings.ToLower(app.scope.Label())+". Pick another scope on the left.")
-			case run != nil:
-				app.streamingOverview(ctx, run)
-			case !ov.Done():
-				app.overviewIntro(ctx, cfg.Provider.Name())
-			case ov.Walk != nil:
-				caption(ctx, overviewBy(ov))
-				app.walkthrough(ctx, ov.ID, ov.Walk)
-			default:
-				app.overviewSections(ctx, ov)
-			}
-			if status := app.state(review.TargetOverview).status; latest && (status == targetFailed || status == targetStopped) {
-				failureBox(ctx, ov.Err)
-			}
-			if len(app.files) > 0 && !app.loader.firstLoad() {
-				app.groupCards(ctx)
-				app.askWalk(ctx, parent)
-				app.generalThreads(ctx)
-			}
-			app.earlierList(ctx)
+			ui.Show(live(app, func() bool { return len(app.files) > 0 && !app.loader.firstLoad() }), func() {
+				app.groupCards()
+				ui.DynamicOn(live(app, func() string {
+					if ov := version(); ov != nil {
+						return ov.ID
+					}
+					return ""
+				}), app.askWalk)
+				ui.Column().Style(style.Gap(space(1.5))).Children(func() {
+					// The questions about the whole change set from before
+					// the walkthrough answered them.
+					app.threadRows(func(th *review.Thread) bool { return th.Anchor.Kind == review.AnchorGeneral && len(th.Messages) > 0 })
+				})
+			})
+			app.earlierList()
 		})
 	})
 }
 
-// versionSwitcher picks a version of the overview to show, once there is
-// more than one. The latest version comes first.
-func (app *app) versionSwitcher(ctx *ui.Context, shown *review.Overview) {
-	versions := app.rev.Versions()
-	if len(versions) < 2 || shown == nil {
-		return
+// earlierVersionID is the id of ov when it is not the latest version, else
+// "".
+func (app *app) earlierVersionID(ov *review.Overview) string {
+	if ov == nil || ov == app.rev.Overview {
+		return ""
 	}
-	slices.Reverse(versions)
-	labels := versionLabels(versions, app.rev.Overview)
-	picked := labels[slices.Index(versions, shown)]
-	ui.Toolbar(ctx, func() {
-		popUp(ctx, &picked, labels).Label("Overview version").FontSize(fontSmall).TextColor(ctx.Theme().TextMuted).OnChange(func() {
-			if index := slices.Index(labels, picked); index >= 0 {
-				app.nav.goTo(app.versionPage(versions[index]))
+	return ov.ID
+}
+
+// overviewFailure is why the latest overview did not come, or "".
+func (app *app) overviewFailure(ov *review.Overview) string {
+	status := app.state(review.TargetOverview).status
+	if ov == nil || ov != app.rev.Overview || status != targetFailed && status != targetStopped {
+		return ""
+	}
+	return ov.Err
+}
+
+type overviewKind uint8
+
+const (
+	overviewReading overviewKind = iota
+	overviewNoChanges
+	overviewRunning
+	overviewMissing
+	overviewWalk
+	overviewMarkdown
+)
+
+// overviewBody is what the main part of the overview page shows.
+type overviewBody struct {
+	kind overviewKind
+	// name is the scope without changes, or the agent to ask.
+	name string
+	// id, by, walk and markdown are the version of the overview.
+	id, by   string
+	walk     *review.Walkthrough
+	markdown string
+}
+
+func (app *app) overviewBody(ov *review.Overview) overviewBody {
+	switch {
+	case app.loader.firstLoad():
+		return overviewBody{kind: overviewReading}
+	case len(app.files) == 0:
+		return overviewBody{kind: overviewNoChanges, name: strings.ToLower(app.scope.Label())}
+	case ov == app.rev.Overview && app.runner.run(app.rev, store.TargetOverview) != nil:
+		return overviewBody{kind: overviewRunning}
+	case !ov.Done():
+		return overviewBody{kind: overviewMissing, name: app.cfg.Agent().Provider.Name()}
+	case ov.Walk != nil:
+		return overviewBody{kind: overviewWalk, id: ov.ID, by: overviewBy(ov), walk: ov.Walk}
+	}
+	return overviewBody{kind: overviewMarkdown, by: overviewBy(ov), markdown: ov.Markdown}
+}
+
+func (app *app) showOverview(body overviewBody) {
+	switch body.kind {
+	case overviewReading:
+		activityLine("Reading changes…")
+	case overviewNoChanges:
+		emptyState("No changes", "There is nothing to review in "+body.name+". Pick another scope on the left.")
+	case overviewRunning:
+		app.streamingOverview()
+	case overviewMissing:
+		app.overviewIntro(body.name)
+	case overviewWalk:
+		caption(body.by)
+		app.walkthrough(body.id, body.walk)
+	case overviewMarkdown:
+		caption(body.by)
+		app.overviewSections(body.markdown)
+	}
+}
+
+// adoptedNote tells where the review came from, when it moved or was
+// copied to this scope, else "".
+func (app *app) adoptedNote() string {
+	from := app.reviews.AdoptedFrom()
+	if from == nil {
+		return ""
+	}
+	verb := "Copied"
+	if from.Kind == gitx.ScopeUncommitted || from.Kind == gitx.ScopeArchived {
+		verb = "Moved"
+	}
+	return verb + " here from " + strings.ToLower(from.Label()) + ", which had the same changes."
+}
+
+// versionChoice is the versions of the overview to pick from, the latest
+// first.
+type versionChoice struct {
+	labels []string
+	pages  []page
+	picked int
+}
+
+// versionSwitcher picks a version of the overview to show, once there is
+// more than one.
+func (app *app) versionSwitcher(shown func() *review.Overview) {
+	read := func() versionChoice {
+		versions := app.rev.Versions()
+		if len(versions) < 2 || shown() == nil {
+			return versionChoice{}
+		}
+		slices.Reverse(versions)
+		choice := versionChoice{labels: versionLabels(versions, app.rev.Overview), picked: slices.Index(versions, shown())}
+		for _, ov := range versions {
+			choice.pages = append(choice.pages, app.versionPage(ov))
+		}
+		return choice
+	}
+	part(app, read, func(choice versionChoice) {
+		if len(choice.labels) == 0 {
+			return
+		}
+		picked := ui.NewSignal(choice.labels[choice.picked])
+		popUp(picked, choice.labels).Label("Overview version").Style(
+			style.FontSize(fontSmall), style.TextColor(style.Palette.TextMuted), style.Background(style.Transparent), style.BorderWidth(0),
+			style.Hover(style.Background(style.Palette.SurfaceHover)),
+		).OnChange(app.do(func() {
+			if index := slices.Index(choice.labels, picked.Peek()); index >= 0 {
+				app.nav.goTo(choice.pages[index])
 			}
-		})
-	}).Label("Overview version")
+		}))
+	})
 }
 
 // aheadBanner lists the earlier versions of the overview whose deeper
 // walkthroughs the app still writes ahead, each with a Stop button.
-func (app *app) aheadBanner(ctx *ui.Context) {
-	theme := ctx.Theme()
-	versions := app.versionsAhead()
-	if len(versions) == 0 {
-		return
-	}
-	warningBox(ctx).Gap(theme.Space(2)).Children(func() {
-		for _, ov := range versions {
-			ui.Row(ctx.Key("ahead-" + ov.ID)).Gap(theme.Space(2.5)).AlignItems(ui.Center).Children(func() {
-				ui.Text(ctx, fmt.Sprintf("Overview v%d still writes %s ahead.", ov.Version, plural(len(app.aheadOf(ov.ID)), "deeper walkthrough"))).Grow(1).Shrink(1)
-				app.cmdButton(ctx, "stop-ahead", ov.ID, "Stop")
-			})
+func (app *app) aheadBanner() {
+	type ahead struct{ id, text string }
+	read := func() []ahead {
+		var out []ahead
+		for _, ov := range app.versionsAhead() {
+			out = append(out, ahead{ov.ID, fmt.Sprintf("Overview v%d still writes %s ahead.", ov.Version, plural(len(app.aheadOf(ov.ID)), "deeper walkthrough"))})
 		}
-	})
-}
-
-// commitMessage shows the subject and the body of the commit under review.
-func (app *app) commitMessage(ctx *ui.Context) {
-	theme := ctx.Theme()
-	cm := app.commit
-	if cm == nil {
-		return
+		return out
 	}
-	ui.Column(ctx).Gap(theme.Space(1.5)).Children(func() {
-		leadText(ctx, cm.Subject).Bold().Selectable()
-		if cm.Body != "" {
-			ui.Text(ctx, cm.Body).Selectable()
+	part(app, read, func(versions []ahead) {
+		if len(versions) == 0 {
+			return
 		}
-		caption(ctx, cm.Short+" by "+cm.Author+", "+cm.Time.Format("Jan 2 2006 15:04")).Selectable()
-	})
-}
-
-// changeTotals counts the added and the deleted lines of the scope's
-// files, and the files the user marked as viewed.
-func (app *app) changeTotals() (additions, deletions, viewed int) {
-	for _, f := range app.files {
-		additions += f.Additions
-		deletions += f.Deletions
-		if app.rev.Viewed[f.Path] {
-			viewed++
-		}
-	}
-	return additions, deletions, viewed
-}
-
-func (app *app) summaryLine(ctx *ui.Context) {
-	theme := ctx.Theme()
-	if len(app.files) == 0 {
-		return
-	}
-	add, del, viewed := app.changeTotals()
-	ui.Row(ctx).Gap(theme.Space(3)).Children(func() {
-		ui.Text(ctx, plural(len(app.files), "file")).TextColor(theme.TextMuted)
-		diffStat(ctx, add, del)
-		ui.Text(ctx, fmt.Sprintf("%d of %d viewed", viewed, len(app.files))).TextColor(theme.TextMuted)
-	})
-}
-
-func (app *app) overviewIntro(ctx *ui.Context, agentName string) {
-	theme := ctx.Theme()
-	card(ctx).Gap(theme.Space(3)).Children(func() {
-		cardTitle(ctx, "Get a walkthrough of these changes")
-		ui.Text(ctx, agentName+" reads the changes in read-only mode and walks you through them in a few short steps, each with the code that shows it. Go deeper into any step, or ask about it, and you get a walkthrough one level closer to the code. It also answers your checklist and groups the files in the order to review them.").TextColor(theme.TextMuted)
-		caption(ctx, "It runs with your own subscription, through the CLI on this Mac. Change the agent and the prompts in Settings.")
-		ui.Row(ctx).Children(func() {
-			app.cmdPrimaryButton(ctx, "explain", "", "Explain changes with "+agentName)
+		warningBox().Style(style.Gap(space(2))).Children(func() {
+			for _, v := range versions {
+				ui.Row().Style(style.Gap(space(2.5)), style.Align(style.Center)).Children(func() {
+					ui.Text(v.text).Style(style.Grow(1), style.Shrink(1))
+					app.cmdButton("stop-ahead", v.id, "Stop")
+				})
+			}
 		})
 	})
 }
 
-func (app *app) streamingOverview(ctx *ui.Context, run *agentRun) {
-	activityLine(ctx, cmp.Or(run.activity, "Writing…"))
-	if run.text != "" && !strings.HasPrefix(strings.TrimSpace(run.text), "{") && !strings.HasPrefix(strings.TrimSpace(run.text), "```") {
-		ui.Column(ctx).Children(func() { markdown.Stream(ctx, run.text, &app.md) })
-	}
+// commitMessage shows the subject and the body of the commit under review.
+func (app *app) commitMessage() {
+	part(app, func() *gitx.Commit { return app.commit }, func(cm *gitx.Commit) {
+		if cm == nil {
+			return
+		}
+		ui.Column().Style(style.Gap(space(1.5))).Children(func() {
+			leadText(cm.Subject).Style(style.FontWeight(style.Bold)).Selectable()
+			if cm.Body != "" {
+				ui.Text(cm.Body).Selectable()
+			}
+			caption(cm.Short + " by " + cm.Author + ", " + cm.Time.Format("Jan 2 2006 15:04")).Selectable()
+		})
+	})
 }
 
-func (app *app) overviewSections(ctx *ui.Context, ov *review.Overview) {
-	theme := ctx.Theme()
-	caption(ctx, overviewBy(ov))
-	for i, s := range review.Sections(ov.Markdown) {
-		title := s.Title
-		if title == "" {
-			title = "Summary"
+// changeTotals counts the files of the scope, their added and deleted
+// lines, and the files the user marked as viewed.
+type changeTotals struct{ files, additions, deletions, viewed int }
+
+func (app *app) changeTotals() changeTotals {
+	totals := changeTotals{files: len(app.files)}
+	for _, f := range app.files {
+		totals.additions += f.Additions
+		totals.deletions += f.Deletions
+		if app.rev.Viewed[f.Path] {
+			totals.viewed++
 		}
-		card := card(ctx.Key(fmt.Sprintf("section-%d-%s", i, s.Title))).Gap(theme.Space(2))
+	}
+	return totals
+}
+
+func (app *app) summaryLine() {
+	part(app, app.changeTotals, func(totals changeTotals) {
+		if totals.files == 0 {
+			return
+		}
+		ui.Row().Style(style.Gap(space(3))).Children(func() {
+			ui.Text(plural(totals.files, "file")).Style(style.TextColor(style.Palette.TextMuted))
+			diffStat(totals.additions, totals.deletions)
+			ui.Textf("%d of %d viewed", totals.viewed, totals.files).Style(style.TextColor(style.Palette.TextMuted))
+		})
+	})
+}
+
+func (app *app) overviewIntro(agentName string) {
+	card().Style(style.Gap(space(3))).Children(func() {
+		cardTitle("Get a walkthrough of these changes")
+		ui.Text(agentName + " reads the changes in read-only mode and walks you through them in a few short steps, each with the code that shows it. Go deeper into any step, or ask about it, and you get a walkthrough one level closer to the code. It also answers your checklist and groups the files in the order to review them.").Style(style.TextColor(style.Palette.TextMuted))
+		caption("It runs with your own subscription, through the CLI on this Mac. Change the agent and the prompts in Settings.")
+		ui.Row().Children(func() {
+			app.cmdPrimaryButton("explain", "", "Explain changes with "+agentName)
+		})
+	})
+}
+
+func (app *app) streamingOverview() {
+	activity := app.activityOf(store.TargetOverview)
+	activityLine(func() string { return cmp.Or(activity(), "Writing…") })
+	prose := live(app, func() string {
+		run := app.runner.run(app.rev, store.TargetOverview)
+		if run == nil {
+			return ""
+		}
+		if start := strings.TrimSpace(run.text); strings.HasPrefix(start, "{") || strings.HasPrefix(start, "```") {
+			return ""
+		}
+		return run.text
+	})
+	ui.Show(func() bool { return prose() != "" }, func() {
+		ui.Column().Children(func() { markdown.Stream(prose, false, app.md) })
+	})
+}
+
+func (app *app) overviewSections(text string) {
+	for _, s := range review.Sections(text) {
+		title := cmp.Or(s.Title, "Summary")
+		card := card().Style(style.Gap(space(2)))
 		app.discussMenu(card, title, s.Body)
 		card.Children(func() {
-			ui.Row(ctx).Gap(theme.Space(2)).AlignItems(ui.Center).Children(func() {
-				cardTitle(ctx, title).Grow(1)
-				app.sectionThreads(ctx, title, s.Body)
+			ui.Row().Style(style.Gap(space(2)), style.Align(style.Center)).Children(func() {
+				cardTitle(title).Style(style.Grow(1))
+				app.sectionThreads(title, s.Body)
 			})
-			markdown.View(ctx, s.Body, &app.md)
+			app.markdown(s.Body)
 		})
 	}
 }
@@ -373,82 +513,84 @@ func (app *app) discussPart(title, body string) {
 
 // discussItem adds the menu item that starts a thread about a part.
 func (app *app) discussItem(menu *ui.Menu, title, body string) {
-	if menu.Item("Discuss").Chosen() {
-		app.discussPart(title, body)
-	}
+	app.menuItem(menu, "Discuss", func() { app.discussPart(title, body) })
 }
 
-func (app *app) sectionThreads(ctx *ui.Context, title, body string) {
-	threads := app.rev.ThreadsOnSection(title)
-	for _, th := range threads {
-		label := "Thread"
-		if app.busy(th.ID) {
-			label = "Answering…"
-		} else if first := firstMessage(th); first != "" {
-			label = excerpt(first, 24)
+func (app *app) sectionThreads(title, body string) {
+	type link struct{ id, label string }
+	read := func() []link {
+		var links []link
+		for _, th := range app.rev.ThreadsOnSection(title) {
+			label := "Thread"
+			if app.busy(th.ID) {
+				label = "Answering…"
+			} else if first := firstMessage(th); first != "" {
+				label = excerpt(first, 24)
+			}
+			links = append(links, link{th.ID, label})
 		}
-		ui.Button(ctx.Key("t-"+th.ID), label).Tooltip("Open the thread").OnClick(func() { app.openThread(th.ID) })
+		return links
 	}
-	ui.Button(ctx.Key("discuss-"+title), "Discuss").Tooltip("Start a thread about this part").OnClick(func() { app.discussPart(title, body) })
+	part(app, read, func(links []link) {
+		for _, l := range links {
+			ui.Button(l.label).Key("t-" + l.id).Tooltip("Open the thread").OnClick(app.do(func() { app.openThread(l.id) }))
+		}
+	})
+	ui.Button("Discuss").Key("discuss-" + title).Tooltip("Start a thread about this part").OnClick(app.do(func() { app.discussPart(title, body) }))
 }
 
-func (app *app) groupCards(ctx *ui.Context) {
-	theme := ctx.Theme()
-	groups := app.groups()
-	if len(groups) == 0 {
-		return
+// groupCard is a group of files on the overview page.
+type groupCard struct {
+	id, title, summary string
+	files              []fileItem
+}
+
+// groupCards lists the groups of files in the order to review them.
+func (app *app) groupCards() {
+	ui.Show(live(app, func() bool { return len(app.groups()) > 0 }), func() {
+		sectionHeading(live(app, func() string {
+			if app.rev.Overview != nil && len(app.rev.Overview.Groups) > 0 {
+				return "Review order"
+			}
+			return "Files by directory"
+		}))
+	})
+	cards := func() []groupCard {
+		threads := app.rev.ThreadCounts()
+		var cards []groupCard
+		for gi, g := range app.groups() {
+			card := groupCard{id: app.groupID(gi), title: fmt.Sprintf("%d. %s", gi+1, g.Title), summary: g.Summary}
+			for _, f := range g.Files {
+				card.files = append(card.files, app.fileItem(f, threads))
+			}
+			cards = append(cards, card)
+		}
+		return cards
 	}
-	title := "Files by directory"
-	if app.rev.Overview != nil && len(app.rev.Overview.Groups) > 0 {
-		title = "Review order"
-	}
-	sectionHeading(ctx, title)
-	for gi, g := range groups {
-		card := outlineCard(ctx.Key(fmt.Sprintf("group-%d", gi))).Gap(theme.Space(1.5))
-		card.Children(func() {
-			ui.Row(ctx).Gap(theme.Space(2)).AlignItems(ui.Center).Children(func() {
-				ui.Text(ctx, fmt.Sprintf("%d. %s", gi+1, g.Title)).Bold().Grow(1)
-				open := ui.Button(ctx, "Review group").OnClick(func() { app.nav.goTo(page{kindGroup, app.groupID(gi)}) })
+	ui.For(live(app, cards), func(card groupCard) string { return card.id }, func(card groupCard) {
+		outlineCard().Group().Style(style.Gap(space(1.5))).Children(func() {
+			ui.Row().Style(style.Gap(space(2)), style.Align(style.Center)).Children(func() {
+				ui.Text(card.title).Style(style.FontWeight(style.Bold), style.Grow(1))
 				// Shown while the pointer is over the card, or the focus in
 				// it; hidden, it keeps its room and its stop of Tab.
-				if !card.Hovered() && !card.FocusWithin() {
-					open.Opacity(0)
-				}
+				ui.Button("Review group").OnClick(app.do(func() { app.nav.goTo(page{kindGroup, card.id}) })).
+					Style(style.Opacity(0), style.GroupHover(style.Opacity(1)), style.GroupFocusWithin(style.Opacity(1)))
 			})
-			if g.Summary != "" {
-				ui.Text(ctx, g.Summary).TextColor(theme.TextMuted)
+			if card.summary != "" {
+				ui.Text(card.summary).Style(style.TextColor(style.Palette.TextMuted))
 			}
-			for _, f := range g.Files {
-				diff := app.diffs[f]
-				ui.Row(ctx.Key(f)).Gap(theme.Space(2)).AlignItems(ui.Center).Children(func() {
+			for _, f := range card.files {
+				ui.Row().Style(style.Gap(space(2)), style.Align(style.Center)).Children(func() {
 					mark := " "
-					if app.rev.Viewed[f] {
+					if f.viewed {
 						mark = "✓"
 					}
-					ui.Text(ctx, mark).Width(14).TextColor(theme.Success)
-					link := textLink(ctx, f, func(e ui.Element) { e.Font(monoFont).FontSize(fontSmall) })
-					if link.Clicked() {
-						app.nav.goTo(page{kindFile, f})
-					}
-					if diff != nil {
-						diffStat(ctx, diff.change.Additions, diff.change.Deletions).FontSize(fontTiny)
-					}
+					ui.Text(mark).Style(style.Width(14), style.TextColor(style.Palette.Success))
+					textLink(f.path, style.Font(monoFont), style.FontSize(fontSmall)).OnClick(app.do(func() { app.nav.goTo(page{kindFile, f.path}) }))
+					diffStat(f.additions, f.deletions).Style(style.FontSize(fontTiny))
 				})
 			}
 		})
-	}
-}
-
-// generalThreads lists the questions about the whole change set from
-// before the walkthrough answered them.
-func (app *app) generalThreads(ctx *ui.Context) {
-	theme := ctx.Theme()
-	ui.Column(ctx).Gap(theme.Space(1.5)).Children(func() {
-		for _, th := range app.rev.Threads {
-			if th.Anchor.Kind == review.AnchorGeneral && len(th.Messages) > 0 {
-				app.threadRow(ctx, th)
-			}
-		}
 	})
 }
 

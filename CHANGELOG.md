@@ -1,5 +1,22 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- Code in an answer that names a changed file, as `cache.go:6` or `cache/cache.go:6-9`, is a link. It opens the diff of the file with those lines selected.
+- The app remembers where you dragged the divider of a split diff and uses it for every diff.
+- A diff on its own page scrolls past its last line.
+- A double-click on a divider of the window puts it back where it was at first.
+
+### Changed
+
+- On Linux, the app needs GTK 4.14 or later, so it no longer runs on Debian 12 and Ubuntu 22.04. It draws with Vulkan, or on the CPU when the machine has no GPU.
+- The command palette has larger rows, also finds commands by letters that are not next to each other, and shows the chosen row in the accent color.
+- A path that is too long loses its start, so the file name stays visible.
+- In a confirmation, macOS and Linux mark the button that deletes something as destructive.
+- The macOS app is larger, 19.0 MB on Apple silicon.
+
 ## 0.6.0 - 2026-11-04
 
 ### Added

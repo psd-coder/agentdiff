@@ -74,7 +74,7 @@ func Run(repo string, icon []byte) error {
 			repo = path
 			return
 		}
-		opened.win.Update(func() { opened.openRepo(path) })
+		opened.update(func() { opened.openRepo(path) })
 	})
 	mygo.App.WhenReady(func() {
 		dir, err := mygo.App.Path(mygo.PathUserData)
@@ -106,15 +106,15 @@ func Run(repo string, icon []byte) error {
 			Vibrancy: mygo.VibrancySidebar,
 			Content:  ui.View(app.view),
 		})
-		app.win.OnFocus(func() { app.win.Update(app.syncBranch) })
-		mygo.App.OnDidResignActive(func() { app.win.Update(func() { app.inactive = true }) })
+		app.win.OnFocus(func() { app.update(app.syncBranch) })
+		mygo.App.OnDidResignActive(func() { app.update(func() { app.inactive = true }) })
 		mygo.App.OnDidBecomeActive(func() {
 			// What the user sees now does not wait in Notification Center.
 			mygo.ClearNotifications()
-			app.win.Update(func() { app.inactive = false })
+			app.update(func() { app.inactive = false })
 		})
 		opened = app
-		app.win.Update(func() {
+		app.update(func() {
 			if repo != "" {
 				app.openRepo(repo)
 			}

@@ -177,6 +177,7 @@ func TestCommentOnFileAndExport(t *testing.T) {
 		t.Errorf("feedback =\n%s", got)
 	}
 	app.nav.page = page{kind: kindFeedback}
+	app.changed()
 	tt.Frame()
 	if err := tt.Click("Copy feedback"); err != nil {
 		t.Fatal(err)
@@ -228,11 +229,13 @@ func TestResultStaysUnseenWhileInactive(t *testing.T) {
 		t.Fatal("the overview counts as seen while another app is in front")
 	}
 	app.targets.unseen[app.rev] = map[string]bool{review.TargetOverview: true}
+	app.changed()
 	tt.Frame()
 	if got := app.windowState().unseen; got != 1 {
 		t.Fatalf("unseen while inactive = %d, want 1", got)
 	}
 	app.inactive = false
+	app.changed()
 	tt.Frame()
 	if got := app.windowState().unseen; got != 0 {
 		t.Errorf("unseen after coming back = %d, want 0", got)
@@ -273,6 +276,7 @@ func TestMoreButtonHidesWithoutActions(t *testing.T) {
 		t.Error("More shows on an overview without actions")
 	}
 	app.rev.Overview = &review.Overview{ID: "ov", Markdown: "## 1. High level\nKeys.", Agent: agent.Claude, Generated: time.Now()}
+	app.changed()
 	tt.Frame()
 	if _, ok := tt.Find("More"); !ok {
 		t.Error("More is missing on a written overview")
@@ -290,7 +294,7 @@ func TestSidebarTooltipShowsShortcut(t *testing.T) {
 		if !ok {
 			t.Fatalf("no %q: %q", label, tt.Texts())
 		}
-		tt.Move(box.X+box.W/2, box.Y+box.H/2)
+		tt.MoveTo(ui.Point{X: box.X + box.W/2, Y: box.Y + box.H/2})
 		tt.Advance(2 * time.Second)
 	}
 	hover("All files diff")
@@ -298,7 +302,8 @@ func TestSidebarTooltipShowsShortcut(t *testing.T) {
 		t.Errorf("no shortcut tooltip: %q", tt.Texts())
 	}
 	app.keymap().assign("go-all", "CmdOrCtrl+Shift+A")
-	tt.Move(5, 5)
+	tt.MoveTo(ui.Point{X: 5, Y: 5})
+	app.changed()
 	tt.Advance(time.Second)
 	hover("All files diff")
 	if !tt.HasText("All files diff (⇧⌘A)") {
@@ -340,6 +345,7 @@ func TestLineThreadAnnotation(t *testing.T) {
 	}
 	snapshot(t, tt, "file-line-thread")
 	app.closeThread()
+	app.changed()
 	tt.Frame()
 	if len(app.rev.Threads) != 1 {
 		t.Error("closing a thread with messages dropped it")
@@ -379,9 +385,11 @@ func TestSettings(t *testing.T) {
 		t.Errorf("per-review tab: %q", tt.Texts())
 	}
 	app.settings.provider = 1
-	tt.Frame()
+	app.saveSettings()
 	app.settings.agent.model = "gpt-5"
 	app.settings.ahead = false
+	app.saveSettings()
+	app.changed()
 	tt.Frame()
 	if got := app.store.LoadConfig(); got.Provider != agent.Codex || got.Agent().Model != "gpt-5" || got.DeeperAhead {
 		t.Errorf("not saved as changed: %+v", got)
@@ -530,6 +538,7 @@ func TestArchiveUncommitted(t *testing.T) {
 		app.refresh()
 		waitLoad(t, app, what)
 		drain(app)
+		app.changed()
 		tt.Frame()
 	}
 
@@ -538,12 +547,14 @@ func TestArchiveUncommitted(t *testing.T) {
 	fake.hold()
 	app.generateOverview()
 	reload("the busy reload")
+	app.changed()
 	if tt.HasText("Earlier reviews") {
 		t.Fatal("archived a review an agent writes into")
 	}
 	app.runner.stop(app.rev, store.TargetOverview)
 	pump(t, app, "the stopped overview", func() bool { return !app.logsOf(app.rev)[0].running })
 	reload("the other changes")
+	app.changed()
 	if !tt.HasText("Earlier reviews") || !tt.HasText("Lower-case keys.") || !tt.HasText("Get a walkthrough of these changes") {
 		t.Fatalf("texts %q", tt.Texts())
 	}
@@ -586,6 +597,7 @@ func TestArchiveAndAdoptShowsWhereTheReviewCameFrom(t *testing.T) {
 		app.refresh()
 		waitLoad(t, app, what)
 		drain(app)
+		app.changed()
 		tt.Frame()
 	}
 
@@ -605,6 +617,7 @@ func TestArchiveAndAdoptShowsWhereTheReviewCameFrom(t *testing.T) {
 	}
 
 	app.startOver()
+	app.changed()
 	tt.Frame()
 	if tt.HasText("Moved here from earlier uncommitted changes, which had the same changes.") {
 		t.Errorf("the notice stayed after start over: %q", tt.Texts())
@@ -621,6 +634,7 @@ func TestStaleOverviewAndStartOver(t *testing.T) {
 		t.Errorf("stale warning missing: %q", tt.Texts())
 	}
 	app.startOver()
+	app.changed()
 	tt.Frame()
 	if app.rev.Overview != nil || len(app.rev.Threads) != 0 {
 		t.Errorf("review after start over = %+v", app.rev)
@@ -648,6 +662,7 @@ func TestFailedSaveShowsNotice(t *testing.T) {
 
 	app.store = good
 	app.setViewed([]string{"cache/cache.go"}, false)
+	app.changed()
 	tt.Frame()
 	if tt.HasText("Could not save your changes") {
 		t.Errorf("save error shown after a save that worked: %q", tt.Texts())
@@ -666,6 +681,7 @@ func TestBadBaseShowsCommitsError(t *testing.T) {
 	}
 
 	app.compare("main", "main")
+	app.changed()
 	tt.Frame()
 	if tt.HasText("Could not list the commits") || !tt.HasText("Initial commit") {
 		t.Errorf("after a valid base: %q", tt.Texts())
@@ -772,7 +788,7 @@ func TestThreadAsksOnceWhileAnswering(t *testing.T) {
 		t.Fatal("the composer is not open")
 	}
 	// The text area sits right above the hint, and Comment took its focus.
-	tt.ClickAt(hint.X+20, hint.Y-30)
+	tt.ClickAt(ui.Point{X: hint.X + 20, Y: hint.Y - 30})
 	tt.Type("And the tests?")
 	tt.Key(ui.Cmd, ui.KeyEnter)
 	tt.Frame()
@@ -783,7 +799,7 @@ func TestThreadAsksOnceWhileAnswering(t *testing.T) {
 	if count := len(fake.received()); count != 1 {
 		t.Fatalf("requests after asking again = %d", count)
 	}
-	if draft := app.drafts[th.ID]; !strings.Contains(draft, "And the tests?") {
+	if draft := app.draft(th.ID).Peek(); !strings.Contains(draft, "And the tests?") {
 		t.Errorf("draft after asking again = %q", draft)
 	}
 	if !app.runner.reviewBusy(app.rev) {
@@ -1025,7 +1041,8 @@ func TestCompareBranches(t *testing.T) {
 	if err := tt.Click("Compare"); err != nil {
 		t.Fatal(err)
 	}
-	app.compareForm.branch, app.compareForm.base = "main", "origin/main"
+	app.compareForm.branch.Set("main")
+	app.compareForm.base.Set("origin/main")
 	tt.Frame()
 	if err := tt.Click("Show changes"); err != nil {
 		t.Fatal(err)
@@ -1104,7 +1121,9 @@ func TestCustomRange(t *testing.T) {
 	git(t, dir, "commit", "-qm", "Second")
 	app.openRepo(dir)
 	app.openCompare()
-	app.compareForm.mode, app.compareForm.from, app.compareForm.to = compareRange, "HEAD~1", "HEAD"
+	app.compareForm.mode.Set(compareRange)
+	app.compareForm.from.Set("HEAD~1")
+	app.compareForm.to.Set("HEAD")
 	tt := ui.NewTester(app.view, 1300, 800)
 	if err := tt.Click("Show changes"); err != nil {
 		t.Fatal(err)
@@ -1176,7 +1195,7 @@ func TestRemoveProject(t *testing.T) {
 	app.cfg.AddRecent(other)
 	current := app.repo.Root
 	app.openRepo(current)
-	app.projectsOpen = true
+	app.projectsOpen.Set(true)
 	tt := ui.NewTester(app.view, 1300, 800)
 	snapshot(t, tt, "projects")
 	if err := tt.RightClick(filepath.Base(other)); err != nil {
@@ -1393,6 +1412,7 @@ func TestWalkthrough(t *testing.T) {
 	snapshot(t, tt, "walkthrough")
 
 	app.queue = make(chan func(), 64)
+	app.changed()
 	if err := tt.Click("Go deeper"); err != nil {
 		t.Fatal(err)
 	}
@@ -1477,6 +1497,7 @@ func TestDeeperAhead(t *testing.T) {
 	}
 	tt := ui.NewTester(app.view, 1400, 900)
 	app.showLog("")
+	app.changed()
 	tt.Frame()
 	// The deeper runs fork the overview's session and add nothing to it.
 	if !tt.HasText("24k tokens of context") {
@@ -1582,6 +1603,7 @@ func TestUnseenAnswerMarksItsRows(t *testing.T) {
 		t.Error("the scope of the thread is not unseen")
 	}
 	app.openThread(th.ID)
+	app.changed()
 	tt.Frame()
 	if app.state(th.ID).unseen || app.targets.unseenIn(app.rev) {
 		t.Error("the open thread stays unseen")
@@ -1637,6 +1659,7 @@ func TestToolbarBackAndForward(t *testing.T) {
 	app := newTestApp(t)
 	tt := ui.NewTester(app.view, 1300, 800)
 	app.nav.goTo(page{kind: kindAll})
+	app.changed()
 	tt.Frame()
 	if err := tt.Click("Back"); err != nil {
 		t.Fatal(err)
@@ -1661,12 +1684,13 @@ func TestBackFromSnippet(t *testing.T) {
 	app.rev.Overview = &review.Overview{ID: "ov", Agent: agent.Claude, Generated: time.Now(), Walk: &review.Walkthrough{Summary: "s", Steps: steps}}
 	tt := ui.NewTester(app.view, 1300, 600)
 	tt.Frame()
-	app.scrollOf("overview").Y = 400
+	app.scrollOf("overview").ScrollTo(0, 400)
 	tt.Frame()
 	app.openRef(steps[3].Refs[0])
 	if app.nav.page != (page{kindFile, "cache/cache.go"}) {
 		t.Fatalf("page = %q", app.nav.page.String())
 	}
+	app.changed()
 	tt.Frame()
 	if err := tt.Click("Back"); err != nil {
 		t.Fatal(err)
@@ -1675,7 +1699,7 @@ func TestBackFromSnippet(t *testing.T) {
 	if app.nav.page != overview {
 		t.Errorf("page = %q", app.nav.page.String())
 	}
-	if offset := app.scrollOf("overview").Y; offset != 400 {
+	if offset := app.scrollOf("overview").Y(); offset != 400 {
 		t.Errorf("overview scrolled to %v, want 400", offset)
 	}
 }
@@ -1699,6 +1723,7 @@ func TestQuestionPanel(t *testing.T) {
 		t.Fatalf("panel not open; page %q", app.nav.page.String())
 	}
 	app.queue = make(chan func(), 64)
+	app.changed()
 	tt.Type("Why lower-case?")
 	tt.Frame()
 	tt.Key(ui.Cmd, ui.KeyEnter)
@@ -1722,11 +1747,13 @@ func TestQuestionPanel(t *testing.T) {
 	if req := fake.last(); !strings.Contains(req.Prompt, "follow-up question: And the tests?") || strings.Contains(req.Prompt, "The change set under review") || req.ResumeID != "q1" || req.Fork {
 		t.Errorf("follow-up request = %+v", req)
 	}
+	app.changed()
 	tt.Frame()
 	snapshot(t, tt, "question")
 
 	app.closeQuestion()
 	app.nav.goTo(page{kind: kindThreads})
+	app.changed()
 	tt.Frame()
 	if !tt.HasText("1 follow-ups") && !tt.HasText("Jan") {
 		t.Logf("texts %q", tt.Texts())
@@ -1775,6 +1802,7 @@ func TestLeavingReviewClosesAskPanel(t *testing.T) {
 			tt.Frame()
 
 			tc.leave(app)
+			app.changed()
 			tt.Frame()
 			tt.Key(ui.Cmd, ui.KeyEnter)
 			tt.Frame()
@@ -1836,10 +1864,10 @@ func TestStartOverResetsExport(t *testing.T) {
 func TestScopeSwitchKeepsGroupsFolded(t *testing.T) {
 	app := newTestApp(t)
 	id := app.groupID(0)
-	*app.groupOpen(id) = false
+	app.groupsFolded[id] = true
 	app.setScope(gitx.Scope{Kind: gitx.ScopeCommit, Commit: "HEAD"})
 	app.setScope(gitx.Scope{Kind: gitx.ScopeUncommitted})
-	if *app.groupOpen(id) {
+	if !app.groupsFolded[id] {
 		t.Errorf("group %q opened again after a scope switch", id)
 	}
 }
@@ -1954,6 +1982,7 @@ func TestQuestionDraftsPerTarget(t *testing.T) {
 	shown := func(open func()) string {
 		t.Helper()
 		open()
+		app.changed()
 		tt.Frame()
 		tt.SetClipboard("")
 		tt.Key(ui.Cmd, ui.KeyA)
@@ -2002,6 +2031,7 @@ func TestKeyboardNavigation(t *testing.T) {
 	app.newThread(review.Anchor{Kind: review.AnchorFile, File: "cache/cache.go"})
 	app.rev.Thread(app.threadID()).Messages = []review.Message{{Role: review.RoleUser, Text: "x"}}
 	app.toggleLog()
+	app.changed()
 	tt.Frame()
 	tt.Key(0, ui.KeyEscape)
 	if app.threadID() != "" || !app.logOpen {
@@ -2058,8 +2088,8 @@ func TestPickersFromKeyboard(t *testing.T) {
 	tt.Frame()
 	tt.Key(0, ui.KeyEnter)
 	tt.Frame()
-	if app.branchesOpen || app.cmpr.head != "agent-two" {
-		t.Fatalf("open %v, head %q", app.branchesOpen, app.cmpr.head)
+	if app.branchesOpen.Peek() || app.cmpr.head != "agent-two" {
+		t.Fatalf("open %v, head %q", app.branchesOpen.Peek(), app.cmpr.head)
 	}
 	if !tt.Focused("Branch") {
 		t.Error("the focus did not go back to the branch button")
@@ -2067,12 +2097,12 @@ func TestPickersFromKeyboard(t *testing.T) {
 
 	tt.Key(0, ui.KeyDown)
 	tt.Frame()
-	if !app.branchesOpen || app.branchNav.hi != slices.Index(app.cmpr.branches, "agent-two") {
-		t.Fatalf("Down on the button: open %v, highlight %d", app.branchesOpen, app.branchNav.hi)
+	if !app.branchesOpen.Peek() || highlighted(tt) != "agent-two, selected" {
+		t.Fatalf("Down on the button: open %v, highlight %q", app.branchesOpen.Peek(), highlighted(tt))
 	}
 	tt.Key(0, ui.KeyEscape)
 	tt.Frame()
-	if app.branchesOpen {
+	if app.branchesOpen.Peek() {
 		t.Fatal("Escape left the list open")
 	}
 
@@ -2084,9 +2114,19 @@ func TestPickersFromKeyboard(t *testing.T) {
 	tt.Frame()
 	tt.Key(0, ui.KeyEnter)
 	tt.Frame()
-	if app.projectsOpen || !strings.HasSuffix(app.repo.Root, other) {
-		t.Fatalf("open %v, repo %q, want %q", app.projectsOpen, app.repo.Root, other)
+	if app.projectsOpen.Peek() || !strings.HasSuffix(app.repo.Root, other) {
+		t.Fatalf("open %v, repo %q, want %q", app.projectsOpen.Peek(), app.repo.Root, other)
 	}
+}
+
+// highlighted is the row the list of projects or branches highlights.
+func highlighted(tt *ui.Tester) string {
+	for _, info := range tt.AccessAll() {
+		if info.Role == ui.RoleListItem && info.Focused {
+			return info.Name
+		}
+	}
+	return ""
 }
 
 // TestPickListScrollKeepsHighlight scrolls the branch list from the
@@ -2107,16 +2147,16 @@ func TestPickListScrollKeepsHighlight(t *testing.T) {
 	if !ok || row.H == 0 {
 		t.Fatalf("no row b25: %v", row)
 	}
-	tt.Move(row.X+row.W/2, row.Y+row.H/2)
+	tt.MoveTo(ui.Point{X: row.X + row.W/2, Y: row.Y + row.H/2})
 	tt.Frame()
-	if got := app.cmpr.branches[app.branchNav.hi]; got != "b25" {
+	if got := highlighted(tt); got != "b25" {
 		t.Fatalf("the pointer left the highlight on %q", got)
 	}
 	for range 20 {
 		tt.Key(0, ui.KeyUp)
 		tt.Frame()
 	}
-	if got := app.cmpr.branches[app.branchNav.hi]; got != "b05" {
+	if got := highlighted(tt); got != "b05" {
 		t.Errorf("highlight on %q, want b05", got)
 	}
 }
@@ -2187,13 +2227,13 @@ func TestFlatFileRows(t *testing.T) {
 	write(t, app.repo.Root, "README.md", "# Demo\n\nMore.\n")
 	app.openRepo(app.repo.Root)
 	app.cfg.FlatFiles = true
-	app.sidebarW = 220
-	app.cmd("mark-viewed").run(nil, "api/handler.go")
+	app.sidebarW.Set(220)
+	app.runOn("mark-viewed", "api/handler.go")
 	app.nav.goTo(page{kindFile, "cache/cache.go"})
 	tt := ui.NewTester(app.view, 1300, 800)
 	tt.Frame()
 	if row, ok := tt.Find("README.md"); ok {
-		tt.Move(row.X+row.W/2, row.Y+row.H/2)
+		tt.MoveTo(ui.Point{X: row.X + row.W/2, Y: row.Y + row.H/2})
 		tt.Frame()
 	}
 	snapshot(t, tt, "flat-files-narrow")
@@ -2229,7 +2269,7 @@ func TestFlatFileRows(t *testing.T) {
 
 // textWidth is the width of s alone, in the default font.
 func textWidth(text string) float32 {
-	tt := ui.NewTester(func(c *ui.Context) { ui.Row(c).Children(func() { ui.Text(c, text) }) }, 800, 100)
+	tt := ui.NewTester(func() { ui.Row().Children(func() { ui.Text(text) }) }, 800, 100)
 	tt.Frame()
 	bounds, _ := tt.Find(text)
 	return bounds.W
@@ -2250,9 +2290,10 @@ func TestSelectLineRange(t *testing.T) {
 	}
 	sel := func() {
 		// The numbers of the new side, in the split view of the file page.
-		tt.ClickAt(822, 103)
+		tt.ClickAt(ui.Point{X: 822, Y: 103})
 		tt.Frame()
-		tt.ClickAtWith(ui.Shift, 822, 143)
+		tt.Press(ui.Point{X: 822, Y: 143}, ui.Shift)
+		tt.Release(ui.Point{X: 822, Y: 143})
 		tt.Frame()
 		if selection, ok := app.diffs["api/handler.go"].state.SelectedLines(); !ok || selection.Start != 0 || selection.End != 2 {
 			t.Fatalf("selected %+v, %v", selection, ok)
@@ -2271,13 +2312,14 @@ func TestSelectLineRange(t *testing.T) {
 
 	// The + on a selected line comments on the whole selection.
 	sel()
-	tt.Move(800, 123)
+	tt.MoveTo(ui.Point{X: 800, Y: 123})
 	tt.Frame()
-	tt.ClickAt(800, 123)
+	tt.ClickAt(ui.Point{X: 800, Y: 123})
 	tt.Frame()
 	check("+")
 
 	app.panel = nil
+	app.changed()
 	tt.Frame()
 	sel()
 	if err := tt.Click("Comment on lines 1–3"); err != nil {
@@ -2318,6 +2360,7 @@ func TestViewedFiles(t *testing.T) {
 
 	// On a group page, a file marked viewed leaves the sidebar.
 	app.nav.goTo(page{kindGroup, "API"})
+	app.changed()
 	tt.Frame()
 	if err := tt.Click("Viewed"); err != nil {
 		t.Fatal(err)
@@ -2330,6 +2373,7 @@ func TestViewedFiles(t *testing.T) {
 
 	// The open file leaves the sidebar too when it is marked viewed.
 	app.nav.goTo(page{kindFile, "api/handler.go"})
+	app.changed()
 	tt.Frame()
 	if err := tt.Click("Viewed"); err != nil {
 		t.Fatal(err)
@@ -2346,6 +2390,7 @@ func TestViewedFiles(t *testing.T) {
 		t.Errorf("previous file: %q", app.nav.page.String())
 	}
 	app.rev.Viewed["cache/cache.go"] = true
+	app.changed()
 	tt.Frame()
 
 	if err := tt.Click("Hide viewed files"); err != nil {
@@ -2419,24 +2464,24 @@ func TestPickerShortcuts(t *testing.T) {
 	}
 
 	click("Switch Branch…")
-	if !app.branchesOpen {
+	if !app.branchesOpen.Peek() {
 		t.Fatal("branch list closed")
 	}
 	tt.Type("docs")
 	tt.Frame()
 	tt.Key(0, ui.KeyEnter)
 	tt.Frame()
-	if app.branchesOpen || app.cmpr.head != "docs" {
-		t.Errorf("open = %v, branch = %q", app.branchesOpen, app.cmpr.head)
+	if app.branchesOpen.Peek() || app.cmpr.head != "docs" {
+		t.Errorf("open = %v, branch = %q", app.branchesOpen.Peek(), app.cmpr.head)
 	}
 
 	click("Switch Project…")
-	if !app.projectsOpen {
+	if !app.projectsOpen.Peek() {
 		t.Fatal("project list closed")
 	}
 	tt.Key(0, ui.KeyEscape)
 	tt.Frame()
-	if app.projectsOpen {
+	if app.projectsOpen.Peek() {
 		t.Error("Escape left the project list open")
 	}
 }
@@ -2484,6 +2529,7 @@ func TestFocusAndShortcuts(t *testing.T) {
 	}
 
 	click("Keyboard Shortcuts")
+	app.changed()
 	snapshot(t, tt, "shortcuts")
 	for _, s := range []string{"Keyboard shortcuts", "Go menu", "Next File", "⌥⌘↓", "⇧⌘B", "⌘P", "In the window"} {
 		if !tt.HasText(s) {
@@ -2495,7 +2541,7 @@ func TestFocusAndShortcuts(t *testing.T) {
 	}
 	tt.Key(0, ui.KeyEscape)
 	tt.Frame()
-	if app.shortcutsOpen {
+	if app.shortcutsOpen.Peek() {
 		t.Error("Escape left the dialog open")
 	}
 }
@@ -2521,7 +2567,7 @@ func TestCommandPalette(t *testing.T) {
 		walk(app.menu().Items())
 		tt.Frame()
 		tt.Frame()
-		if !app.paletteOpen {
+		if !app.palette.Open.Peek() {
 			t.Fatal("palette closed")
 		}
 	}
@@ -2543,8 +2589,8 @@ func TestCommandPalette(t *testing.T) {
 	tt.Frame()
 	tt.Key(0, ui.KeyEnter)
 	tt.Frame()
-	if app.paletteOpen || !app.rev.Viewed["api/handler.go"] {
-		t.Fatalf("open = %v, viewed = %v", app.paletteOpen, app.rev.Viewed)
+	if app.palette.Open.Peek() || !app.rev.Viewed["api/handler.go"] {
+		t.Fatalf("open = %v, viewed = %v", app.palette.Open.Peek(), app.rev.Viewed)
 	}
 	if got := app.store.LoadConfig().RecentCommands; len(got) == 0 || got[0] != "mark-viewed" {
 		t.Errorf("recent = %q", got)
@@ -2558,8 +2604,8 @@ func TestCommandPalette(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if app.paletteOpen || !app.logOpen {
-		t.Fatalf("open = %v, log = %v", app.paletteOpen, app.logOpen)
+	if app.palette.Open.Peek() || !app.logOpen {
+		t.Fatalf("open = %v, log = %v", app.palette.Open.Peek(), app.logOpen)
 	}
 	open()
 	if got := titles(); got[0] != "Agent Log" {
@@ -2590,11 +2636,12 @@ func TestCommandPalette(t *testing.T) {
 	// Escape closes the palette, and only it.
 	tt.Key(0, ui.KeyEscape)
 	tt.Frame()
-	if app.paletteOpen || !app.logOpen {
-		t.Errorf("Escape: open = %v, log = %v", app.paletteOpen, app.logOpen)
+	if app.palette.Open.Peek() || !app.logOpen {
+		t.Errorf("Escape: open = %v, log = %v", app.palette.Open.Peek(), app.logOpen)
 	}
 
 	app.nav.goTo(overview)
+	app.changed()
 	tt.Frame()
 	open()
 	if got := titles(); slices.Contains(got, "Mark File as Viewed") || slices.Contains(got, "Comment on File") {
@@ -2653,7 +2700,7 @@ func TestShortcutSettings(t *testing.T) {
 	app.nav.page = page{kindFile, "api/handler.go"}
 	tt := ui.NewTester(app.view, 1300, 800)
 	app.openSettings()
-	app.settings.tab = shortcutsTab
+	app.settings.tab.Set(shortcutsTab)
 	st := ui.NewTester(app.settingsView, settingsWidth, settingsMaxHeight)
 	menuKeys := func(id string) string {
 		var keys string
@@ -2671,7 +2718,7 @@ func TestShortcutSettings(t *testing.T) {
 	}
 	startRecording := func(filter, current string) {
 		t.Helper()
-		app.keysFilter = filter
+		app.keysFilter.Set(filter)
 		st.Frame()
 		if err := st.Click(current); err != nil {
 			t.Fatalf("%s: %v in %q", filter, err, st.Texts())
@@ -2736,8 +2783,7 @@ func TestShortcutSettings(t *testing.T) {
 		t.Errorf("focus away: recording %q", app.recording)
 	}
 
-	// A menu bar shortcut pressed while recording is the recorded one, and
-	// the next frame puts it in the menu bar.
+	// A menu bar shortcut pressed while recording is the recorded one.
 	app.startRecording("focus-files")
 	for _, it := range app.menu().Items() {
 		for _, sub := range it.Submenu {
@@ -2746,12 +2792,13 @@ func TestShortcutSettings(t *testing.T) {
 			}
 		}
 	}
-	if app.keymap().of("focus-files") != "CmdOrCtrl+B" || app.keymap().of("switch-branch") != "" || app.pending != "" || !app.menuDirty {
-		t.Errorf("menu key: %v, pending %q, dirty %v", app.cfg.Keys, app.pending, app.menuDirty)
+	if app.keymap().of("focus-files") != "CmdOrCtrl+B" || app.keymap().of("switch-branch") != "" {
+		t.Errorf("menu key: %v", app.cfg.Keys)
 	}
 
 	// A command outside the menu bar runs by its keys where it applies.
 	app.closeSettings()
+	app.changed()
 	tt.Frame()
 	tt.Key(ui.Cmd|ui.Shift, ui.KeyY)
 	tt.Frame()
@@ -2761,6 +2808,7 @@ func TestShortcutSettings(t *testing.T) {
 	// Also while the focus is in a text field.
 	app.setViewed([]string{"api/handler.go"}, false)
 	app.keymap().assign("mark-viewed", "CmdOrCtrl+Shift+U")
+	app.changed()
 	if err := tt.Click("Comment on file"); err != nil {
 		t.Fatal(err)
 	}
@@ -2770,8 +2818,8 @@ func TestShortcutSettings(t *testing.T) {
 	tt.Frame()
 	tt.Key(ui.Cmd|ui.Shift, ui.KeyU)
 	tt.Frame()
-	if !app.rev.Viewed["api/handler.go"] || app.drafts[app.threadID()] != "hello" {
-		t.Errorf("in a field: viewed %v, draft %q", app.rev.Viewed, app.drafts[app.threadID()])
+	if !app.rev.Viewed["api/handler.go"] || app.draft(app.threadID()).Peek() != "hello" {
+		t.Errorf("in a field: viewed %v, draft %q", app.rev.Viewed, app.draft(app.threadID()).Peek())
 	}
 }
 
@@ -2853,27 +2901,27 @@ func TestOverlaysCloseEachOther(t *testing.T) {
 
 	menu("palette")
 	menu("settings")
-	if app.paletteOpen || app.settings == nil {
-		t.Fatalf("palette %v, settings %v", app.paletteOpen, app.settings)
+	if app.palette.Open.Peek() || app.settings == nil {
+		t.Fatalf("palette %v, settings %v", app.palette.Open.Peek(), app.settings)
 	}
 	// The settings have their own window, which stays open.
 	menu("switch-project")
-	if app.settings == nil || !app.projectsOpen {
-		t.Fatalf("settings %v, projects %v", app.settings, app.projectsOpen)
+	if app.settings == nil || !app.projectsOpen.Peek() {
+		t.Fatalf("settings %v, projects %v", app.settings, app.projectsOpen.Peek())
 	}
 	menu("switch-branch")
-	if app.projectsOpen || !app.branchesOpen {
-		t.Fatalf("projects %v, branches %v", app.projectsOpen, app.branchesOpen)
+	if app.projectsOpen.Peek() || !app.branchesOpen.Peek() {
+		t.Fatalf("projects %v, branches %v", app.projectsOpen.Peek(), app.branchesOpen.Peek())
 	}
 	// Its own shortcut still closes a list.
 	menu("switch-branch")
-	if app.branchesOpen {
+	if app.branchesOpen.Peek() {
 		t.Error("the branch list stayed open")
 	}
 	// Every other command closes the palette too.
 	menu("palette")
 	menu("refresh")
-	if app.paletteOpen {
+	if app.palette.Open.Peek() {
 		t.Error("Refresh left the palette open")
 	}
 }
@@ -2901,19 +2949,19 @@ func TestOverlayFocus(t *testing.T) {
 
 	menu("palette")
 	menu("switch-project")
-	hi := app.projectNav.hi
+	was := highlighted(tt)
 	tt.Key(0, ui.KeyUp)
 	tt.Frame()
-	if !tt.Focused("Projects") || app.projectNav.hi == hi {
-		t.Errorf("project list: focused %v, highlight %d then %d", tt.Focused("Projects"), hi, app.projectNav.hi)
+	if !tt.Focused("Projects") || highlighted(tt) == was {
+		t.Errorf("project list: focused %v, highlight %q then %q", tt.Focused("Projects"), was, highlighted(tt))
 	}
 
 	menu("palette")
 	menu("switch-branch")
 	tt.Type("docs")
 	tt.Frame()
-	if app.branchQuery != "docs" {
-		t.Errorf("branch filter %q", app.branchQuery)
+	if app.branchQuery.Peek() != "docs" {
+		t.Errorf("branch filter %q", app.branchQuery.Peek())
 	}
 
 	menu("settings")
@@ -2946,14 +2994,14 @@ func TestReviewGroupOnHover(t *testing.T) {
 	}}
 	tt := ui.NewTester(app.view, 1300, 800)
 	tt.Frame()
-	tt.Move(1, 790)
+	tt.MoveTo(ui.Point{X: 1, Y: 790})
 	tt.Frame()
 	snapshot(t, tt, "groups-hidden")
 	button, ok := tt.Find("Review group")
 	if !ok {
 		t.Fatalf("no button: %q", tt.Texts())
 	}
-	tt.Move(button.X-300, button.Y+button.H/2)
+	tt.MoveTo(ui.Point{X: button.X - 300, Y: button.Y + button.H/2})
 	tt.Frame()
 	tt.Frame()
 	snapshot(t, tt, "groups-hover")
@@ -2973,7 +3021,7 @@ func TestFocusPage(t *testing.T) {
 	tt := ui.NewTester(app.view, 1300, 800)
 	tt.Frame()
 	run := func(id string) {
-		app.queueCommand(id)
+		app.menuCommand(id)
 		tt.Frame()
 		tt.Frame()
 		tt.Frame()
@@ -2982,6 +3030,7 @@ func TestFocusPage(t *testing.T) {
 	run("focus-files")
 	want := app.nav.page
 	run("focus-page")
+	app.changed()
 	tt.Key(0, ui.KeyDown)
 	tt.Frame()
 	if tt.Focused("Files") || app.nav.page != want {
@@ -2991,8 +3040,8 @@ func TestFocusPage(t *testing.T) {
 	app.nav.goTo(page{kindFile, "api/handler.go"})
 	run("focus-files")
 	run("focus-page")
-	if tt.Focused("Files") || !tt.Focused("New text") || app.refocus != "" {
-		t.Errorf("file page: files focused %v, diff focused %v, refocus %q", tt.Focused("Files"), tt.Focused("New text"), app.refocus)
+	if tt.Focused("Files") || !tt.Focused("New text") {
+		t.Errorf("file page: files focused %v, diff focused %v", tt.Focused("Files"), tt.Focused("New text"))
 	}
 }
 
@@ -3033,6 +3082,7 @@ func TestAllFiles(t *testing.T) {
 	}
 
 	app.cfg.FlatFiles = true
+	app.changed()
 	tt.Frame()
 	if tt.HasText("1. Cache keys") || !tt.HasText("api/handler.go") || !tt.HasText("cache/cache.go") {
 		t.Errorf("flat page texts %q", tt.Texts())
@@ -3062,7 +3112,7 @@ func TestFoldFileCards(t *testing.T) {
 		t.Fatalf("viewed card not folded; texts %q", tt.Texts())
 	}
 	snapshot(t, tt, "folded-card")
-	app.cmd("mark-not-viewed").run(nil, app.fileNames()[0])
+	app.runOn("mark-not-viewed", app.fileNames()[0])
 	tt.Frame()
 	if app.rev.Viewed[app.fileNames()[0]] || diffs() != 2 {
 		t.Fatalf("not viewed card folded; texts %q", tt.Texts())
@@ -3156,7 +3206,7 @@ func TestStickyFileHeader(t *testing.T) {
 	_, tt, header := longFilePage(t)
 	start := header()
 	for _, dy := range []float32{1000, 500} {
-		tt.Wheel(650, 400, 0, dy)
+		tt.Scroll(ui.Point{X: 650, Y: 400}, 0, dy)
 		tt.Advance(time.Second)
 		// A label scrolled out of the page reports the part of it that shows.
 		if scrolled := header(); scrolled.Y >= start.Y || scrolled.H != start.H {
@@ -3171,11 +3221,11 @@ func TestStickyFileHeader(t *testing.T) {
 func TestPushPinnedHeader(t *testing.T) {
 	_, tt, header := longFilePage(t)
 	full := header()
-	tt.Wheel(650, 400, 0, 5500)
+	tt.Scroll(ui.Point{X: 650, Y: 400}, 0, 5500)
 	tt.Advance(time.Second)
 	pushed := false
 	for range 100 {
-		tt.Wheel(650, 400, 0, 20)
+		tt.Scroll(ui.Point{X: 650, Y: 400}, 0, 20)
 		tt.Advance(100 * time.Millisecond)
 		first, ok := tt.Find("deleted")
 		next, nok := tt.Find("modified")
@@ -3199,10 +3249,10 @@ func TestPushPinnedHeader(t *testing.T) {
 // card stays at the top of the page, with the next card under it.
 func TestFoldPinnedCard(t *testing.T) {
 	app, tt, header := longFilePage(t)
-	tt.Wheel(650, 400, 0, 1000)
+	tt.Scroll(ui.Point{X: 650, Y: 400}, 0, 1000)
 	tt.Advance(time.Second)
 	pinned := header()
-	app.cmd("mark-viewed").run(nil, "long.txt")
+	app.runOn("mark-viewed", "long.txt")
 	tt.Frame()
 	tt.Advance(time.Second)
 	if folded := header(); folded != pinned {
@@ -3241,12 +3291,12 @@ func TestEarlierReviewPage(t *testing.T) {
 	}
 
 	if label, ok := tt.Find("Lower-case keys."); ok {
-		tt.Move(label.X, label.Y+label.H/2)
+		tt.MoveTo(ui.Point{X: label.X, Y: label.Y + label.H/2})
 		tt.Frame()
 		snapshot(t, tt, "earlier-hover")
 	}
 	if button, ok := tt.Find("Delete"); ok {
-		tt.Move(button.X+button.W/2, button.Y+button.H/2)
+		tt.MoveTo(ui.Point{X: button.X + button.W/2, Y: button.Y + button.H/2})
 		tt.Frame()
 		snapshot(t, tt, "earlier-hover-delete")
 	}
@@ -3329,6 +3379,7 @@ func TestOverviewShowsCommitMessage(t *testing.T) {
 	}
 	app.setScope(gitx.Scope{Kind: gitx.ScopeUncommitted})
 	waitLoad(t, app, "the uncommitted changes")
+	app.changed()
 	tt.Frame()
 	if tt.HasText("Keys differ only by case in some callers.") {
 		t.Error("the uncommitted changes show the commit body")
@@ -3396,7 +3447,7 @@ func TestSettingsTabsLineUpControls(t *testing.T) {
 	tt := ui.NewTester(app.settingsView, settingsWidth, settingsMaxHeight)
 	left := map[string]float32{}
 	for tab, control := range map[int]string{appearanceTab: "Theme", agentTab: "Model", promptsTab: "Prompt"} {
-		app.settings.tab = tab
+		app.settings.tab.Set(tab)
 		tt.Frame()
 		box, ok := tt.Find(control)
 		if !ok {

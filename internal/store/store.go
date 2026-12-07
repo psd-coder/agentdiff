@@ -29,6 +29,9 @@ type Config struct {
 	// Prompts are the prompts the user rewrote in the settings.
 	Prompts review.Prompts `json:"prompts,omitempty"`
 	Unified bool           `json:"unified,omitempty"`
+	// DiffSplit is the percentage of the width the old side takes in a
+	// split diff, 0 for half.
+	DiffSplit float32 `json:"diffSplit,omitempty"`
 	// FlatFiles lists the files in the sidebar by path instead of in
 	// their review groups.
 	FlatFiles bool `json:"flatFiles,omitempty"`

@@ -1,31 +1,58 @@
 package app
 
 import (
+	"image"
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
 // TestStatColors darkens the counts of a diff stat in a light theme only,
-// and keeps the white of a row in the accent color.
+// and paints them white on a row in the accent color.
 func TestStatColors(t *testing.T) {
-	light, dark := ui.LightTheme(), ui.DarkTheme()
-	onAccent := *light
-	onAccent.Success, onAccent.Danger = light.AccentText, light.AccentText
+	darkTheme := ui.DarkTheme()
+	white := ui.LightTheme().AccentText
 	for _, c := range []struct {
 		name           string
-		theme          *ui.Theme
-		added, deleted ui.Color
+		dark, accent   bool
+		added, deleted style.Color
 	}{
-		{"light", light, ui.Hex("#166534"), ui.Hex("#b91c1c")},
-		{"dark", dark, dark.Success, dark.Danger},
-		{"accent row", &onAccent, light.AccentText, light.AccentText},
+		{"light", false, false, style.Hex("#166534"), style.Hex("#b91c1c")},
+		{"dark", true, false, darkTheme.Success, darkTheme.Danger},
+		{"accent row", false, true, white, white},
 	} {
-		if added, deleted := statColors(c.theme); added != c.added || deleted != c.deleted {
-			t.Errorf("%s: %v and %v, want %v and %v", c.name, added, deleted, c.added, c.deleted)
+		// The text is large, so that some pixels are all inside a glyph.
+		stat := func(additions, deletions int) func() {
+			return func() {
+				ui.Box().Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(style.Hex("#888888"))).Children(func() {
+					rowEnd(func() bool { return c.accent }, func() { diffStat(additions, deletions).Style(style.FontSize(90)) })
+				})
+			}
+		}
+		for _, side := range []struct {
+			name string
+			view func()
+			want style.Color
+		}{{"added", stat(1, 0), c.added}, {"deleted", stat(0, 1), c.deleted}} {
+			tt := ui.NewTester(side.view, 300, 150)
+			tt.SetDark(c.dark)
+			tt.Frame()
+			if !hasColor(tt.Image(), side.want) {
+				t.Errorf("%s: the %s count is not %v", c.name, side.name, side.want)
+			}
 		}
 	}
+}
+
+func hasColor(img *image.RGBA, want style.Color) bool {
+	for at := 0; at < len(img.Pix); at += 4 {
+		if img.Pix[at] == want.R && img.Pix[at+1] == want.G && img.Pix[at+2] == want.B {
+			return true
+		}
+	}
+	return false
 }
 
 // TestComponentGallery builds every component on one page, in the light
@@ -49,78 +76,80 @@ func TestComponentGallery(t *testing.T) {
 	}
 }
 
-func gallery(ctx *ui.Context) {
-	theme := ctx.Theme()
+func gallery() {
 	section := func(title string, fn func()) {
-		ui.Column(ctx.Key(title)).Gap(theme.Space(2)).Children(func() {
-			smallLabel(ctx, title)
+		ui.Column().Key(title).Style(style.Gap(space(2))).Children(func() {
+			smallLabel(title)
 			fn()
 		})
 	}
 	row := func(fn func()) {
-		ui.Row(ctx).Gap(theme.Space(3)).AlignItems(ui.Center).Wrap().Children(fn)
+		ui.Row().Style(style.Gap(space(3)), style.Align(style.Center), style.Wrap(true)).Children(fn)
 	}
-	ui.Scroll(ctx).Fill().Background(theme.Background).Children(func() {
-		pageColumn(ctx).Gap(theme.Space(6)).Children(func() {
+	ui.ScrollView().Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(style.Palette.Background)).Children(func() {
+		pageColumn().Style(style.Gap(space(6))).Children(func() {
 			section("Text", func() {
-				pageTitle(ctx, "Page title")
-				heading(ctx, "Heading")
-				cardTitle(ctx, "Card title")
-				leadText(ctx, "Lead text: the summary under a title.")
-				ui.Text(ctx, "Body text in the theme's font size.")
-				caption(ctx, "Caption: a note or a meta line")
-				smallCaption(ctx, "Small caption: 14:05 · 3 files")
-				codeText(ctx, "internal/app/components.go")
+				pageTitle("Page title")
+				heading("Heading")
+				cardTitle("Card title")
+				leadText("Lead text: the summary under a title.")
+				ui.Text("Body text in the theme's font size.")
+				caption("Caption: a note or a meta line")
+				smallCaption("Small caption: 14:05 · 3 files")
+				codeText("internal/app/components.go")
 				row(func() {
-					anchorLabel(ctx, "view.go:120")
-					textLink(ctx, "Text link", func(ui.Element) {})
-					errorText(ctx, "Error text")
-					errorText(ctx, "Stopped")
+					anchorLabel("view.go:120")
+					textLink("Text link")
+					errorText("Error text")
+					errorText("Stopped")
 				})
 			})
 			section("Messages", func() {
-				messageHeader(ctx, "You", time.Date(2026, 11, 4, 14, 5, 0, 0, time.UTC))
-				bubble(ctx, "A message the user wrote.")
-				codeQuote(ctx, "func main() {\n\tfmt.Println(\"hi\")\n}").FontSize(fontSmall)
-				activityLine(ctx, "Writing the overview…")
+				messageHeader("You", time.Date(2026, 11, 4, 14, 5, 0, 0, time.UTC))
+				bubble("A message the user wrote.")
+				codeQuote("func main() {\n\tfmt.Println(\"hi\")\n}").Style(style.FontSize(fontSmall))
+				activityLine("Writing the overview…")
 			})
 			section("Containers", func() {
-				card(ctx).Gap(theme.Space(2)).Children(func() { cardTitle(ctx, "card"); caption(ctx, "A main part of a page") })
-				outlineCard(ctx).Gap(theme.Space(2)).Children(func() { ui.Text(ctx, "outlineCard").Bold(); caption(ctx, "A smaller part") })
-				linkRow(ctx).Padding(theme.Space(2), theme.Space(3)).Children(func() { ui.Text(ctx, "A link row") })
-				linkCard(ctx).Children(func() { ui.Text(ctx, "A link card").Bold(); caption(ctx, "An excerpt · a meta line") })
-				warningBox(ctx).Children(func() { ui.Text(ctx, "A warning box") })
-				failureBox(ctx, "exit status 1")
+				card().Style(style.Gap(space(2))).Children(func() { cardTitle("card"); caption("A main part of a page") })
+				outlineCard().Style(style.Gap(space(2))).Children(func() { ui.Text("outlineCard").Style(style.FontWeight(style.Bold)); caption("A smaller part") })
+				linkRow().Style(style.Padding(space(2), space(3))).Children(func() { ui.Text("A link row") })
+				linkCard().Children(func() {
+					ui.Text("A link card").Style(style.FontWeight(style.Bold))
+					caption("An excerpt · a meta line")
+				})
+				warningBox().Children(func() { ui.Text("A warning box") })
+				failureBox("exit status 1")
 			})
 			section("Controls", func() {
 				row(func() {
-					ui.Button(ctx, "Button")
-					ui.PrimaryButton(ctx, "Primary")
-					ghostButton(ctx).Label("Ghost").Children(func() { disclosureArrow(ctx, true) })
-					ghostButton(ctx).Label("Folded").Children(func() { disclosureArrow(ctx, false) })
-					iconButton(ctx, trashIcon, "Delete", "Delete")
-					iconButton(ctx, trashIcon, "Delete beside a field", "Delete").Padding(theme.Space(2))
+					ui.Button("Button")
+					ui.PrimaryButton("Primary")
+					ghostButton().Label("Ghost").Children(func() { disclosureArrow(true) })
+					ghostButton().Label("Folded").Children(func() { disclosureArrow(false) })
+					iconButton(trashIcon, "Delete", "Delete")
+					iconButton(trashIcon, "Delete beside a field", "Delete").Style(style.Padding(space(2)))
 				})
 			})
 			section("Marks", func() {
 				row(func() {
-					diffStat(ctx, 12, 3).FontSize(fontTiny)
-					diffStat(ctx, 7, 0).FontSize(fontSmall)
-					badge(ctx, "new")
-					countBadge(ctx, 4)
+					diffStat(12, 3).Style(style.FontSize(fontTiny))
+					diffStat(7, 0).Style(style.FontSize(fontSmall))
+					badge("new")
+					countBadge(func() int { return 4 })
 				})
-				ui.Row(ctx).Gap(theme.Space(2)).Padding(theme.Space(1.5), theme.Space(2.5)).Radius(theme.Radius).Background(theme.Accent).Children(func() {
-					ui.Text(ctx, "A chosen row").TextColor(theme.AccentText).Grow(1)
-					rowEnd(ctx, true, func() {
-						diffStat(ctx, 12, 3).FontSize(fontTiny)
-						countBadge(ctx, 4)
+				ui.Row().Style(style.Gap(space(2)), style.Padding(space(1.5), space(2.5)), style.Radius(radiusControl), style.Background(style.Palette.Accent)).Children(func() {
+					ui.Text("A chosen row").Style(style.TextColor(style.Palette.AccentText), style.Grow(1))
+					rowEnd(func() bool { return true }, func() {
+						diffStat(12, 3).Style(style.FontSize(fontTiny))
+						countBadge(func() int { return 4 })
 					})
 				})
-				noMatch(ctx, "files")
+				noMatch("files")
 			})
 			section("Panel bars", func() {
-				panelBar(ctx).Children(func() { ui.Text(ctx, "panelBar").Bold() })
-				panelFooter(ctx).Children(func() { caption(ctx, "panelFooter") })
+				panelBar().Children(func() { ui.Text("panelBar").Style(style.FontWeight(style.Bold)) })
+				panelFooter().Children(func() { caption("panelFooter") })
 			})
 		})
 	})

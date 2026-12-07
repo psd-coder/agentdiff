@@ -4,12 +4,13 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
 // startRecording records the next keys pressed as the command's shortcut.
 func (app *app) startRecording(id string) {
-	app.recording, app.recordStart, app.keysNote = id, true, ""
+	app.recording, app.keysNote = id, ""
 }
 
 // recordKeys ends the recording with keys, unless something the user
@@ -34,10 +35,7 @@ func (app *app) recordKeys(keys string) {
 // keyInput records a key pressed with Command or Control. The Windows
 // key stays out of shortcuts, as the system takes its keys. Escape cancels,
 // and other keys, as Tab, do what they do.
-func (app *app) keyInput(ev ui.InputEvent) bool {
-	if ev.Kind != ui.InputKeyDown {
-		return false
-	}
+func (app *app) keyInput(ev ui.KeyEvent) bool {
 	mods := ev.Mods & (ui.Ctrl | ui.Alt | ui.Shift | app.platform.cmd())
 	switch {
 	case ev.Key == ui.KeyEscape && mods == 0:
@@ -54,97 +52,104 @@ func (app *app) keyInput(ev ui.InputEvent) bool {
 
 // shortcutsTab lists the commands with their shortcuts, which a click
 // on the keys records anew.
-func (app *app) shortcutsTab(ctx *ui.Context) {
-	theme := ctx.Theme()
-	filter := strings.ToLower(strings.TrimSpace(app.keysFilter))
-	var cmds []*command
-	for _, cm := range app.cachedCommands() {
-		if strings.Contains(strings.ToLower(cm.title), filter) || filter != "" && strings.Contains(strings.ToLower(app.platform.keyLabel(app.keymap().of(cm.id))), filter) {
-			cmds = append(cmds, cm)
+func (app *app) shortcutsTab() {
+	commands := live(app, func() []*command {
+		filter := strings.ToLower(strings.TrimSpace(app.keysFilter.Get()))
+		var found []*command
+		for _, cm := range app.cachedCommands() {
+			if strings.Contains(strings.ToLower(cm.title), filter) || filter != "" && strings.Contains(strings.ToLower(app.platform.keyLabel(app.keymap().of(cm.id))), filter) {
+				found = append(found, cm)
+			}
 		}
-	}
-	slices.SortFunc(cmds, func(x, y *command) int { return strings.Compare(x.title, y.title) })
-	caption(ctx, "Click a shortcut and press the new keys, with "+app.platform.shortcutMods()+". Escape cancels. A shortcut another command has moves to this one.").PaddingX(theme.Space(6))
-	ui.TextInput(ctx, &app.keysFilter).Placeholder("Filter commands").Label("Filter commands").MarginX(theme.Space(6))
+		slices.SortFunc(found, func(x, y *command) int { return strings.Compare(x.title, y.title) })
+		return found
+	})
+	caption("Click a shortcut and press the new keys, with " + app.platform.shortcutMods() + ". Escape cancels. A shortcut another command has moves to this one.").Style(style.Padding(0, space(6), 0, space(6)))
+	ui.TextInput(app.keysFilter).Placeholder("Filter commands").Label("Filter commands").Style(style.Margin(0, space(6), 0, space(6)))
 	// The scroll spans the window, so its bar shows at the window's edge.
-	ui.Scroll(ctx).Shrink(1).MinHeight(0).FillWidth().Children(func() {
-		ui.Column(ctx).Gap(theme.Space(0.5)).PaddingX(theme.Space(6)).Children(func() {
-			for _, cm := range cmds {
-				app.shortcutRow(ctx.Key(cm.id), cm)
-			}
-			if len(cmds) == 0 {
-				noMatch(ctx, "commands").Padding(theme.Space(1.5), 0)
-			}
+	ui.ScrollView().Style(style.Shrink(1), style.MinHeight(0), style.Width(style.Fill)).Children(func() {
+		ui.Column().Style(style.Gap(space(0.5)), style.Padding(0, space(6), 0, space(6))).Children(func() {
+			ui.For(commands, func(cm *command) string { return cm.id }, app.shortcutRow)
+			ui.Show(func() bool { return len(commands()) == 0 }, func() {
+				noMatch("commands").Style(style.Padding(space(1.5), 0))
+			})
 		})
 	})
-	ui.Row(ctx).Gap(theme.Space(2)).AlignItems(ui.Center).PaddingX(theme.Space(6)).Children(func() {
-		caption(ctx, app.keysNote).Grow(1).Shrink(1)
-		ui.Button(ctx, "Reset all shortcuts").Disabled(len(app.cfg.Keys) == 0).OnClick(func() {
+	ui.Row().Style(style.Gap(space(2)), style.Align(style.Center), style.Padding(0, space(6), 0, space(6))).Children(func() {
+		caption(live(app, func() string { return app.keysNote })).Style(style.Grow(1), style.Shrink(1))
+		ui.Button("Reset all shortcuts").Disabled(live(app, func() bool { return len(app.cfg.Keys) == 0 })).OnClick(app.do(func() {
 			app.keymap().reset()
 			app.keysChanged()
 			app.keysNote = ""
-		})
+		}))
 	})
 }
 
-func (app *app) shortcutRow(ctx *ui.Context, cm *command) {
-	theme := ctx.Theme()
-	keys := app.keymap().of(cm.id)
-	changed := app.keymap().changed(cm.id)
-	ui.Row(ctx).Gap(theme.Space(2)).Padding(theme.Space(0.5), 0).AlignItems(ui.Center).Children(func() {
-		ui.Text(ctx, strings.TrimSuffix(cm.title, "…")).Grow(1).Shrink(1).SingleLine()
-		if app.recording == cm.id {
-			rec := ui.Row(ctx).Padding(theme.Space(1), theme.Space(2.5)).MinWidth(120).Radius(theme.Radius).Border(1, theme.Accent).Background(theme.Surface).
-				Focusable().Label("Press the new shortcut for " + cm.title + ", or Escape to cancel").HandleInput(app.keyInput).
-				Children(func() {
-					// The modifiers show as they are held, before the key
-					// that ends the recording.
-					if held := app.platform.modsLabel(ctx.Modifiers()); held != "" {
-						codeText(ctx, held+"…")
+func (app *app) shortcutRow(cm *command) {
+	keys := func() string { return app.keymap().of(cm.id) }
+	ui.Row().Style(style.Gap(space(2)), style.Padding(space(0.5), 0), style.Align(style.Center)).Children(func() {
+		ui.Text(strings.TrimSuffix(cm.title, "…")).Style(style.Grow(1), style.Shrink(1), style.SingleLine(true))
+		ui.Show(live(app, func() bool { return app.recording == cm.id }),
+			func() { app.keyRecorder(cm) },
+			func() {
+				part(app, keys, func(keys string) {
+					label := "None"
+					if keys != "" {
+						label = app.platform.keyLabel(keys)
+					}
+					button := ui.Button(label).Style(style.MinWidth(120)).Label("Shortcut for " + cm.title + ": " + label + ". Press to record another").
+						OnClick(app.do(func() { app.startRecording(cm.id) }))
+					if keys == "" {
+						button.Style(style.TextColor(style.Palette.TextMuted))
 					} else {
-						caption(ctx, "Press keys…")
+						button.Style(style.Font(monoFont))
 					}
 				})
-			switch {
-			case app.recordStart:
-				rec.Focus()
-				app.recordStart = false
-			case !rec.Focused():
-				// The focus moved away: a click elsewhere, or Tab.
-				app.recording = ""
-			}
-		} else {
-			label := "None"
-			if keys != "" {
-				label = app.platform.keyLabel(keys)
-			}
-			button := ui.Button(ctx, label).MinWidth(120).Label("Shortcut for " + cm.title + ": " + label + ". Press to record another")
-			if keys == "" {
-				button.TextColor(theme.TextMuted)
-			} else {
-				button.Font(monoFont)
-			}
-			if button.Clicked() {
-				app.startRecording(cm.id)
-			}
-		}
-		remove := iconButton(ctx, trashIcon, "Remove the shortcut of "+cm.title, "Remove the shortcut").Padding(theme.Space(2))
-		if keys == "" {
-			remove.Invisible()
-		} else if remove.Clicked() {
-			app.keymap().assign(cm.id, "")
-			app.keysChanged()
-			app.keysNote = ""
-		}
-		reset := ui.Button(ctx, "Reset").Label("Reset the shortcut of " + cm.title).Tooltip("Back to " + app.defaultKeysLabel(cm))
-		if !changed {
-			reset.Invisible()
-		} else if reset.Clicked() {
-			app.keymap().reset(cm.id)
-			app.keysChanged()
-			app.keysNote = ""
-		}
+			})
+		iconButton(trashIcon, "Remove the shortcut of "+cm.title, "Remove the shortcut").
+			Style(style.Padding(space(2)), style.Invisible(live(app, func() bool { return keys() == "" }))).
+			OnClick(app.do(func() {
+				app.keymap().assign(cm.id, "")
+				app.keysChanged()
+				app.keysNote = ""
+			}))
+		ui.Button("Reset").Label("Reset the shortcut of " + cm.title).Tooltip("Back to " + app.defaultKeysLabel(cm)).
+			Style(style.Invisible(live(app, func() bool { return !app.keymap().changed(cm.id) }))).
+			OnClick(app.do(func() {
+				app.keymap().reset(cm.id)
+				app.keysChanged()
+				app.keysNote = ""
+			}))
 	})
+}
+
+// keyRecorder records the keys pressed as the shortcut of the command,
+// until the focus moves away.
+func (app *app) keyRecorder(cm *command) {
+	ctx := ui.Current()
+	held := func() string { return app.platform.modsLabel(ctx.Modifiers()) }
+	ui.Row().Style(style.Padding(space(1), space(2.5)), style.MinWidth(120), style.Radius(radiusControl), style.BorderWidth(1), style.BorderColor(style.Palette.Accent), style.Background(style.Palette.Surface)).
+		Focusable().AutoFocus().Label("Press the new shortcut for " + cm.title + ", or Escape to cancel").
+		OnKey(func(ev ui.KeyEvent) bool {
+			took := app.keyInput(ev)
+			if took {
+				app.changed()
+			}
+			return took
+		}).
+		OnFocus(func(in bool) {
+			if !in && app.recording == cm.id {
+				app.recording = ""
+				app.changed()
+			}
+		}).
+		Children(func() {
+			// The modifiers show as they are held, before the key that
+			// ends the recording.
+			ui.Show(func() bool { return held() != "" },
+				func() { codeText(func() string { return held() + "…" }) },
+				func() { caption("Press keys…") })
+		})
 }
 
 func (app *app) defaultKeysLabel(cm *command) string {

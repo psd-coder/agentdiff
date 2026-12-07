@@ -1,6 +1,10 @@
 package app
 
 import (
+	"maps"
+	"slices"
+
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 	"github.com/egoist/mygo/ui/markdown"
@@ -52,67 +56,104 @@ func (ct codeTheme) ownBackground() bool {
 	return (ct.light == nil) != (ct.dark == nil)
 }
 
-// colors returns the editor theme of ct for the window theme t.
-func (ct codeTheme) colors(windowTheme *ui.Theme) *editor.Theme {
-	variant := ct.light
-	if windowTheme.Dark && ct.dark != nil || variant == nil {
-		variant = ct.dark
-	}
-	if variant == nil {
-		return editor.DefaultTheme(windowTheme)
-	}
-	base := windowTheme
+// colors returns the editor theme of ct. A theme that follows the window
+// leaves the colors beside the tokens unset, which the editor takes from
+// the window's theme.
+func (ct codeTheme) colors() *editor.Theme {
 	if ct.ownBackground() {
-		base = ui.LightTheme()
-		if variant.dark {
-			base = ui.DarkTheme()
-		}
+		return ct.fixedColors()
 	}
-	out := editor.DefaultTheme(base)
-	if ct.ownBackground() {
-		set := func(c *ui.Color, hex string) {
-			if hex != "" {
-				*c = ui.Hex(hex)
-			}
-		}
-		set(&out.Background, variant.background)
-		set(&out.Text, variant.text)
-		set(&out.LineNumber, variant.lineNumber)
-		set(&out.ActiveLineNumber, variant.activeLineNumber)
-		set(&out.Selection, variant.selection)
-		out.InactiveSelection = out.Selection.Alpha(0.55)
-	}
-	// A token the theme leaves out shows as text, as in VS Code.
+	light, dark := ct.light.tokenStyles(ui.LightTheme()), ct.dark.tokenStyles(ui.DarkTheme())
+	out := &editor.Theme{}
 	for k := range out.Tokens {
-		out.Tokens[k].Color = out.Text
-	}
-	for k, tok := range variant.tokens {
-		style := &out.Tokens[k]
-		style.Color = ui.Hex(tok.color)
-		style.Italic = style.Italic || tok.italic
-		style.Bold = style.Bold || tok.bold
+		entry := light[k]
+		entry.Color = style.LightDark(light[k].Color, dark[k].Color)
+		out.Tokens[k] = entry
 	}
 	return out
 }
 
-// codeThemeKey is what the code colors are made from.
-type codeThemeKey struct {
-	name string
-	ui   ui.Theme
+// fixedColors are the colors of a theme with one variant.
+func (ct codeTheme) fixedColors() *editor.Theme {
+	variant := ct.light
+	if variant == nil {
+		variant = ct.dark
+	}
+	base := ui.LightTheme()
+	if variant.dark {
+		base = ui.DarkTheme()
+	}
+	out := editor.DefaultTheme(base)
+	set := func(c *style.Color, hex string) {
+		if hex != "" {
+			*c = style.Hex(hex)
+		}
+	}
+	set(&out.Background, variant.background)
+	set(&out.Text, variant.text)
+	set(&out.LineNumber, variant.lineNumber)
+	set(&out.ActiveLineNumber, variant.activeLineNumber)
+	set(&out.Selection, variant.selection)
+	out.InactiveSelection = out.Selection.Alpha(0.55)
+	base.Text = out.Text
+	copy(out.Tokens[:], variant.tokenStyles(base))
+	return out
 }
 
-// syncCodeTheme makes the code colors follow the setting and the window
-// theme. It keeps them while both stay the same, because Markdown views
-// highlight their code again whenever the colors change.
-func (app *app) syncCodeTheme(ctx *ui.Context) {
-	key := codeThemeKey{name: app.cfg.CodeTheme, ui: *ctx.Theme()}
-	if app.codeColors != nil && key == app.codeKey {
-		return
+// tokenStyles are the styles of the tokens over a window theme. A token
+// the variant leaves out shows as text, as in VS Code. No variant gives
+// the default colors, GitHub's.
+func (variant *codeVariant) tokenStyles(base *ui.Theme) []editor.TokenStyle {
+	tokens := editor.DefaultTheme(base).Tokens
+	if variant == nil {
+		for k := range tokens {
+			if !tokens[k].Color.IsSet() {
+				tokens[k].Color = base.Text
+			}
+		}
+		return tokens[:]
 	}
+	for k := range tokens {
+		tokens[k].Color = base.Text
+	}
+	for k, tok := range variant.tokens {
+		entry := &tokens[k]
+		entry.Color = style.Hex(tok.color)
+		entry.Italic = entry.Italic || tok.italic
+		entry.Bold = entry.Bold || tok.bold
+	}
+	return tokens[:]
+}
+
+// applyCodeTheme makes the code colors of the chosen code theme. Markdown
+// views read their options as they are made, so the options are new too.
+func (app *app) applyCodeTheme() {
 	ct := codeThemeNamed(app.cfg.CodeTheme)
-	app.codeKey, app.codeColors = key, ct.colors(ctx.Theme())
-	app.md.Theme = &markdown.Theme{CodeColors: app.codeColors}
+	app.codeColors = ct.colors()
+	code := &markdown.CodeColors{Text: style.Palette.Text}
 	if ct.ownBackground() {
-		app.md.Theme.CodeBlockBackground = app.codeColors.Background
+		code.Text = app.codeColors.Text
 	}
+	for k, tok := range app.codeColors.Tokens {
+		code.Tokens[k] = markdown.TokenStyle{Color: tok.Color, Italic: tok.Italic, Bold: tok.Bold}
+	}
+	app.md = &markdown.Options{
+		Theme:  &markdown.Theme{CodeColors: code, CodeBlockBackground: app.codeColors.Background},
+		OnLink: app.followLink,
+		CodeLink: func(code string) (string, bool) {
+			_, ok := app.codeLink(code)
+			return code, ok
+		},
+	}
+}
+
+// markdown shows text written in Markdown. It is made anew as the changed
+// files change, because the code in it links to them.
+func (app *app) markdown(text string) {
+	type model struct {
+		options *markdown.Options
+		files   []string
+	}
+	read := func() model { return model{app.md, slices.Sorted(maps.Keys(app.diffs))} }
+	part(app, read, func(now model) { markdown.View(text, now.options) })
 }

@@ -1,0 +1,98 @@
+package app
+
+import (
+	"testing"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/editor"
+	"github.com/psd-coder/agentdiff/internal/agent"
+	"github.com/psd-coder/agentdiff/internal/gitx"
+	"github.com/psd-coder/agentdiff/internal/review"
+)
+
+func TestCodeLink(t *testing.T) {
+	app := newTestApp(t)
+	for _, file := range []string{"cache/doc.go", "api/doc.go"} {
+		app.diffs[file] = &fileDiff{change: gitx.FileChange{Path: file}}
+	}
+	app.diffs["gone.go"] = &fileDiff{change: gitx.FileChange{Path: "gone.go", Status: gitx.StatusDeleted}}
+	const cache = "cache/cache.go"
+	for code, want := range map[string]review.Ref{
+		"cache/cache.go":       {File: cache, Side: review.SideNew},
+		"cache.go":             {File: cache, Side: review.SideNew},
+		"cache.go:6":           {File: cache, Side: review.SideNew, Start: 6, End: 6},
+		"cache.go:5-7":         {File: cache, Side: review.SideNew, Start: 5, End: 7},
+		"cache.go:7-5":         {File: cache, Side: review.SideNew, Start: 7, End: 7},
+		"cache.go:6:12":        {File: cache, Side: review.SideNew, Start: 6, End: 6},
+		"cache.go#L5-L7":       {File: cache, Side: review.SideNew, Start: 5, End: 7},
+		"gone.go:3":            {File: "gone.go", Side: review.SideOld, Start: 3, End: 3},
+		"doc.go:1":             {},
+		"other.go:1":           {},
+		"ache.go:1":            {},
+		"strings.ToLower(key)": {},
+		"see cache.go":         {},
+		"https://cache.go":     {},
+		"":                     {},
+	} {
+		got, ok := app.codeLink(code)
+		if ok != (want.File != "") || got.File != want.File || got.Side != want.Side || got.Start != want.Start || got.End != want.End {
+			t.Errorf("%q links to %+v, %v, want %+v", code, got, ok, want)
+		}
+	}
+}
+
+func TestCodeInAnAnswerOpensTheDiff(t *testing.T) {
+	app := newTestApp(t)
+	diffs := app.diffs
+	app.diffs = nil
+	step := review.Step{Title: "Keys", Text: "See `cache.go:6` and `other.go:1`."}
+	app.rev.Overview = &review.Overview{ID: "ov", Agent: agent.Claude, Generated: time.Now(), Walk: &review.Walkthrough{Summary: "s", Steps: []review.Step{step}}}
+	tt := ui.NewTester(app.view, 1300, 800)
+	tt.Frame()
+	var at ui.Rect
+	links := func() []string {
+		var names []string
+		for _, node := range tt.AccessAll() {
+			if node.Role == ui.RoleLink && (node.Name == "cache.go:6" || node.Name == "other.go:1") {
+				names = append(names, node.Name)
+				at = node.Bounds
+			}
+		}
+		return names
+	}
+	if got := links(); len(got) != 0 {
+		t.Fatalf("links before the changes are read: %q", got)
+	}
+	app.diffs = diffs
+	app.changed()
+	tt.Frame()
+	if got := links(); len(got) != 1 || got[0] != "cache.go:6" {
+		t.Fatalf("links %q, want cache.go:6 alone", got)
+	}
+	tt.ClickAt(ui.Point{X: at.X + at.W/2, Y: at.Y + at.H/2})
+	if app.nav.page != (page{kindFile, "cache/cache.go"}) {
+		t.Fatalf("page = %q", app.nav.page.String())
+	}
+	want := editor.DiffLineRange{Side: editor.DiffNew, Start: 5, End: 5}
+	if got, ok := app.diffs["cache/cache.go"].state.SelectedLines(); !ok || got != want {
+		t.Errorf("selected lines %+v, %v, want %+v", got, ok, want)
+	}
+}
+
+// TestCodeLinkPastTheEnd follows links whose lines the file does not have.
+func TestCodeLinkPastTheEnd(t *testing.T) {
+	for _, link := range []string{"cache.go:999", "cache.go:5-999", "cache.go:99999999999999999999", "README.md:40"} {
+		app := newTestApp(t)
+		git(t, app.repo.Root, "rm", "-q", "README.md")
+		app.openRepo(app.repo.Root)
+		tt := ui.NewTester(app.view, 1300, 800)
+		tt.Frame()
+		app.followLink(link)
+		tt.Frame()
+		tt.Frame()
+		if app.nav.page.kind != kindFile {
+			t.Errorf("%s opened %q", link, app.nav.page.String())
+		}
+	}
+}

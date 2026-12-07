@@ -1,9 +1,14 @@
 package app
 
-// The corner radii, in DIPs. Controls take the theme's Radius.
+// space is a gap or a padding, in DIPs: steps of 4.
+func space(steps float32) float32 { return steps * 4 }
+
+// The corner radii, in DIPs.
 const (
 	// radiusSmall rounds a small button inside another control, and a link.
 	radiusSmall = 4
+	// radiusControl rounds a control, as the theme's Radius does.
+	radiusControl = 6
 	// radiusBox rounds a box or a row inside a page: a message, a warning,
 	// a link row.
 	radiusBox = 8

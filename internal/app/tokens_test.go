@@ -10,13 +10,15 @@ import (
 	"testing"
 )
 
-// styleMethods are the methods of ui.Element whose sizes, radii and fonts
-// come from the tokens, so that the views stay on one scale.
+// styleMethods are the attributes of package style whose sizes, radii and
+// fonts come from the tokens, so that the views stay on one scale.
 var styleMethods = map[string]bool{
 	"Font": true, "FontSize": true, "Radius": true,
 	"Gap": true, "GapX": true, "GapY": true,
 	"Padding": true, "PaddingX": true, "PaddingY": true, "PaddingStart": true, "PaddingEnd": true,
+	"PaddingTop": true, "PaddingRight": true, "PaddingBottom": true, "PaddingLeft": true,
 	"Margin": true, "MarginX": true, "MarginY": true, "MarginStart": true, "MarginEnd": true,
+	"MarginTop": true, "MarginRight": true, "MarginBottom": true, "MarginLeft": true,
 }
 
 func TestStylesTakeTokens(t *testing.T) {
@@ -34,7 +36,7 @@ func TestStylesTakeTokens(t *testing.T) {
 			t.Fatal(err)
 		}
 		for _, lit := range styleLiterals(file) {
-			t.Errorf("%s: a literal in %s: take theme.Space, theme.Radius or a token from tokens.go", fset.Position(lit.pos), lit.method)
+			t.Errorf("%s: a literal in %s: take space or a token from tokens.go", fset.Position(lit.pos), lit.method)
 		}
 	}
 }
@@ -42,8 +44,8 @@ func TestStylesTakeTokens(t *testing.T) {
 func TestStyleLiteralsFindsNumbersAndFonts(t *testing.T) {
 	src := `package app
 func f() {
-	a.Padding(theme.Space(2), 0).Gap(cardGap / 2).Radius(radiusBox)
-	a.Padding(0, 8).FontSize(12).Font("monospace").MarginX(-4).Width(600)
+	a.Style(s.Padding(space(2), 0), s.Gap(cardGap / 2), s.Radius(radiusBox))
+	a.Style(s.Padding(0, 8), s.FontSize(12), s.Font("monospace"), s.MarginX(-4), s.Width(600))
 }`
 	file, err := parser.ParseFile(token.NewFileSet(), "f.go", src, 0)
 	if err != nil {
