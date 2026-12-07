@@ -66,8 +66,8 @@ func TestPromptsTab(t *testing.T) {
 	app := newTestApp(t)
 	write(t, app.repo.Root, ".agentdiff/prompts/overview.md", "Repo.\n{{format}}\n{{files}}\n")
 	app.openSettings()
-	app.settings.tab = promptsTab
-	app.settings.prompts.picked = "Overview"
+	app.settings.tab.Set(promptsTab)
+	app.settings.prompts.picked.Set("Overview")
 	tt := ui.NewTester(app.settingsView, settingsWidth, settingsMaxHeight)
 	snapshot(t, tt, "settings-prompts")
 	if !tt.HasText("This repository gives its own prompt in .agentdiff/prompts/overview.md, so its runs use that file. The text below goes to the runs in other repositories.") {
@@ -75,11 +75,13 @@ func TestPromptsTab(t *testing.T) {
 	}
 	overview := review.TemplateOf(review.PromptOverview)
 	form := &app.settings.prompts
-	if form.texts[1] != overview.Default {
-		t.Fatalf("the tab does not start with the default text:\n%s", form.texts[1])
+	if form.texts[1].Peek() != overview.Default {
+		t.Fatalf("the tab does not start with the default text:\n%s", form.texts[1].Peek())
 	}
 
-	form.texts[1] = "Only list the risks. {{files}}"
+	form.texts[1].Set("Only list the risks. {{files}}")
+	app.savePrompts(form)
+	app.changed()
 	tt.Frame()
 	if !tt.HasText("Not saved. The block {{format}} is missing.") {
 		t.Errorf("no problem shown: %q", tt.Texts())
@@ -88,13 +90,17 @@ func TestPromptsTab(t *testing.T) {
 		t.Errorf("a prompt with a problem was saved: %q", got)
 	}
 
-	form.texts[1] = "Only list the risks. {{format}} {{files}}"
+	form.texts[1].Set("Only list the risks. {{format}} {{files}}")
+	app.savePrompts(form)
+	app.changed()
 	tt.Frame()
 	if got := app.store.LoadConfig().Prompts[review.PromptOverview]; got != "Only list the risks. {{format}} {{files}}" {
 		t.Errorf("saved overview prompt = %q", got)
 	}
 
-	form.texts[1] = "Only list the risks. {{files}}"
+	form.texts[1].Set("Only list the risks. {{files}}")
+	app.savePrompts(form)
+	app.changed()
 	tt.Frame()
 	if got := app.store.LoadConfig().Prompts[review.PromptOverview]; got != "Only list the risks. {{format}} {{files}}" {
 		t.Errorf("a broken edit replaced the saved prompt with %q", got)
@@ -118,14 +124,14 @@ func TestPromptsTab(t *testing.T) {
 func TestPromptsTabShowsTheTextOfABlock(t *testing.T) {
 	app := newTestApp(t)
 	app.openSettings()
-	app.settings.tab = promptsTab
-	app.settings.prompts.picked = "Overview"
+	app.settings.tab.Set(promptsTab)
+	app.settings.prompts.picked.Set("Overview")
 	tt := ui.NewTester(app.settingsView, settingsWidth, settingsMaxHeight)
 	if tt.HasText("- api/handler.go\n- cache/cache.go") {
 		t.Fatal("the text of {{files}} shows before it is opened")
 	}
-	*app.settings.prompts.blocks["overview/files"] = true
-	*app.settings.prompts.blocks["overview/format"] = true
+	app.settings.prompts.blocks["overview/files"].Set(true)
+	app.settings.prompts.blocks["overview/format"].Set(true)
 	tt.Frame()
 	snapshot(t, tt, "settings-prompt-blocks")
 	for _, want := range []string{"- api/handler.go\n- cache/cache.go", "Answer with exactly one fenced JSON block and nothing else:"} {
@@ -165,6 +171,7 @@ func TestOverviewNamesThePromptItWasWrittenWith(t *testing.T) {
 		if prompt := fake.last().Prompt; !strings.Contains(prompt, wantPrompt) {
 			t.Errorf("prompt does not hold %q:\n%s", wantPrompt, prompt)
 		}
+		app.changed()
 		tt.Frame()
 		if !slices.ContainsFunc(tt.Texts(), func(s string) bool { return strings.HasSuffix(s, wantByline) }) {
 			t.Errorf("no byline ending in %q: %q", wantByline, tt.Texts())
@@ -188,6 +195,7 @@ func TestOverviewNamesThePromptItWasWrittenWith(t *testing.T) {
 	generate("Add a section \"Checklist\"", ", with the default prompt")
 
 	app.rev.Overview.Prompt = ""
+	app.changed()
 	tt.Frame()
 	byline := tt.Texts()[slices.IndexFunc(tt.Texts(), func(s string) bool { return strings.HasPrefix(s, "By Claude Code, ") })]
 	if strings.Contains(byline, "prompt") || strings.HasSuffix(byline, ", ") {

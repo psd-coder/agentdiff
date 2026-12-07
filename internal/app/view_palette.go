@@ -2,18 +2,13 @@ package app
 
 import (
 	"slices"
-	"strings"
 
 	"github.com/egoist/mygo/ui"
+	uicommand "github.com/egoist/mygo/ui/command"
 )
 
 // maxRecentCommands is how many commands the palette keeps as used last.
 const maxRecentCommands = 5
-
-func (app *app) openPalette() {
-	app.paletteOpen, app.paletteQuery = true, ""
-	app.paletteNav.open(0)
-}
 
 // usedCommand puts the command first among the ones run last from the
 // palette.
@@ -24,84 +19,43 @@ func (app *app) usedCommand(id string) {
 	app.saveConfig()
 }
 
-// paletteCommands are the commands that apply here and whose title holds
-// the query, in the palette's order: while the query is empty, the ones
-// used last come first.
+// paletteCommands are the commands that apply here, the ones used last
+// first.
 func (app *app) paletteCommands() []*command {
-	query := strings.ToLower(strings.TrimSpace(app.paletteQuery))
 	var out []*command
 	for _, cm := range app.cachedCommands() {
-		if _, ok := app.here(cm); ok && cm.id != "palette" && strings.Contains(strings.ToLower(cm.title), query) {
+		if _, ok := app.here(cm); ok && cm.id != "palette" {
 			out = append(out, cm)
 		}
 	}
-	if query == "" {
-		rank := func(cm *command) int {
-			if index := slices.Index(app.cfg.RecentCommands, cm.id); index >= 0 {
-				return index
-			}
-			return maxRecentCommands
+	rank := func(cm *command) int {
+		if index := slices.Index(app.cfg.RecentCommands, cm.id); index >= 0 {
+			return index
 		}
-		slices.SortStableFunc(out, func(x, y *command) int { return rank(x) - rank(y) })
+		return maxRecentCommands
 	}
+	slices.SortStableFunc(out, func(x, y *command) int { return rank(x) - rank(y) })
 	return out
 }
 
-func (app *app) paletteModal(ctx *ui.Context) {
-	if !app.paletteOpen {
-		return
-	}
-	theme := ctx.Theme()
-	cmds := app.paletteCommands()
-	nav := &app.paletteNav
-	run := func(cm *command) {
-		app.paletteOpen = false
-		app.runHere(ctx, cm.id)
-		app.usedCommand(cm.id)
-	}
-	ui.DialogBase(ctx, &app.paletteOpen, func(back, panel ui.Element) {
-		// At the top of the window, so the field stays in place as the
-		// filter shortens the list.
-		back.Background(ui.RGBA(0, 0, 0, 0.2)).Justify(ui.Start).Padding(theme.Space(16), theme.Space(4), theme.Space(4), theme.Space(4))
-		panel.Width(600).Shrink(1).Padding(theme.Space(2)).Gap(theme.Space(1.5)).Radius(radiusCard).Background(theme.Background).Border(1, theme.Border).
-			Shadow(0, 10, 30, 0, ui.RGBA(0, 0, 0, 0.3)).Label("Command palette")
-		in := searchField(ctx, &app.paletteQuery, "Type a command", func(k ui.TextKey) bool {
-			switch {
-			case k.Mods == 0 && nav.key(k.Key, len(cmds)):
-				return true
-			case k.Mods == 0 && k.Key == ui.KeyEnter && nav.hi < len(cmds):
-				run(cmds[nav.hi])
-				return true
-			}
-			return false
-		})
-		app.takeFocus(in, "palette")
-		if in.Changed() {
-			nav.open(0)
+func (app *app) paletteModal() {
+	uicommand.Palette(app.palette, live(app, app.paletteItems), app.runFromPalette)
+}
+
+func (app *app) paletteItems() []uicommand.Item {
+	var items []uicommand.Item
+	for _, cm := range app.paletteCommands() {
+		item := uicommand.Item{ID: cm.id, Title: cm.title}
+		if mods, key, ok := app.platform.parseAccelerator(app.keymap().of(cm.id)); ok {
+			item.Shortcut = ui.KeyShortcut{Mods: mods, Key: key}
 		}
-		var rows []ui.Element
-		ui.Scroll(ctx).MaxHeight(360).Children(func() {
-			_, rows = nav.list(ctx, "Commands", func(addRow pickRow) {
-				for _, cm := range cmds {
-					keys := app.keymap().of(cm.id)
-					row := addRow(ctx.Key(cm.id), func() {
-						ui.Text(ctx, cm.title).SingleLine().Shrink(1).Grow(1)
-						if keys != "" {
-							codeText(ctx, app.platform.keyLabel(keys)).TextColor(theme.TextMuted)
-						}
-					}, nil)
-					if keys != "" {
-						row.Label(cm.title + ", " + app.platform.keyLabel(keys))
-					}
-					if row.Clicked() {
-						run(cm)
-					}
-				}
-			})
-			if len(cmds) == 0 {
-				noMatch(ctx, "commands")
-			}
-		})
-		nav.activate(in, rows)
-	})
+		items = append(items, item)
+	}
+	return items
+}
+
+func (app *app) runFromPalette(id string) {
+	app.palette.Open.Set(false)
+	app.runHere(id)
+	app.usedCommand(id)
 }

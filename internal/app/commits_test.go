@@ -80,7 +80,7 @@ func scrollCommits(t *testing.T, app *app, tt *ui.Tester, done func() bool) {
 		if done() {
 			return
 		}
-		tt.Scroll(bounds.X+bounds.W/2, bounds.Y+bounds.H/2, 0, 200)
+		tt.Scroll(ui.Point{X: bounds.X + bounds.W/2, Y: bounds.Y + bounds.H/2}, 0, 200)
 		tt.Frame()
 	}
 	t.Fatalf("%d of %d commits after scrolling, error %q", len(app.commits.rows), app.commits.total, app.commits.err)
@@ -113,7 +113,7 @@ func TestCommitListPages(t *testing.T) {
 // choice to the last commit read, and opens that commit.
 func TestCommitListPagesWithKeys(t *testing.T) {
 	app, tt := pagedApp(t, 70)
-	app.queueCommand("focus-changes")
+	app.menuCommand("focus-changes")
 	tt.Frame()
 	tt.Frame()
 	if !tt.Focused("Uncommitted changes") {
@@ -138,12 +138,7 @@ func TestCommitListPagesWithKeys(t *testing.T) {
 // was scrolled to its end: the list starts at the top.
 func TestNewListStartsAtTop(t *testing.T) {
 	app, tt := pagedApp(t, 130)
-	app.readCommitPage(49)
-	app.changeList.ScrollToEnd()
-	tt.Frame()
-	if tt.HasText("Commit number 129") {
-		t.Fatalf("the list is not at its end: %q", tt.Texts())
-	}
+	scrollCommits(t, app, tt, func() bool { return !tt.HasText("Commit number 129") })
 	app.openRepo(pagedRepo(t, 130))
 	for range 3 {
 		tt.Frame()
@@ -161,10 +156,9 @@ func TestCommitPageError(t *testing.T) {
 	if err := os.Rename(gitDir, away); err != nil {
 		t.Fatal(err)
 	}
-	app.readCommitPage(49)
-	app.changeList.ScrollToEnd()
-	tt.Frame()
-	tt.Frame()
+	scrollCommits(t, app, tt, func() bool { return tt.HasText("Try again") })
+	bounds, _ := tt.Find("Commits")
+	tt.Scroll(ui.Point{X: bounds.X + bounds.W/2, Y: bounds.Y + bounds.H/2}, 0, 200)
 	if len(app.commits.rows) != 50 || !tt.HasText("Could not list more commits") || !tt.HasText("Try again") {
 		t.Fatalf("%d commits, texts %q", len(app.commits.rows), tt.Texts())
 	}
@@ -221,7 +215,7 @@ func TestDownLeavesUncommittedForCommits(t *testing.T) {
 	for _, material := range []bool{false, true} {
 		app, tt := pagedApp(t, 3)
 		tt.SetVibrancy(material)
-		app.queueCommand("focus-changes")
+		app.menuCommand("focus-changes")
 		tt.Frame()
 		tt.Frame()
 		tt.Key(0, ui.KeyDown)

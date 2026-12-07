@@ -13,6 +13,7 @@ import (
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
+	uicommand "github.com/egoist/mygo/ui/command"
 	"github.com/egoist/mygo/ui/editor"
 	"github.com/egoist/mygo/ui/markdown"
 
@@ -39,25 +40,15 @@ type fileDiff struct {
 	// oldCode and newCode highlight the code snippets of each side.
 	oldCode, newCode editor.Highlighter
 }
-
 type app struct {
 	win *mygo.Window
-	// settingsWin is the settings window while it is open, and the
-	// handles of its header and the body of its open tab, whose heights
-	// size it.
-	settingsWin                  *mygo.Window
-	settingsHeader, settingsBody ui.Handle
-	// reviewSidebar and fileSidebar are the sidebars of the review pages
-	// and of the files, whose chosen item shows in the accent color while
-	// they have the focus.
-	reviewSidebar, fileSidebar ui.Handle
-	// uncommittedItem is the row of the uncommitted changes, above the
-	// list of commits.
-	uncommittedItem ui.Handle
-	// settingsSettled is set on the extra frame that measures the
-	// settings window after a change, and settingsShown once the window
-	// has the height of its tab and shows.
-	settingsSettled, settingsShown bool
+	// version changes after each change of the state, for the views that
+	// show it, see changed.
+	version *ui.Signal[int]
+	// settingsWin is the settings window while it is open, and
+	// settingsShown is set once it has the height of its tab and shows.
+	settingsWin   *mygo.Window
+	settingsShown bool
 	// welcomeWin is the welcome window while it is open, in place of the
 	// main window.
 	welcomeWin *mygo.Window
@@ -85,8 +76,6 @@ type app struct {
 	repoErr string
 	cmpr    comparison
 	commits commitList
-	// changeList is the place of the list of changes in the sidebar.
-	changeList ui.ListState
 
 	scope gitx.Scope
 	// chosen is the scope the user opened last, which the list of
@@ -107,12 +96,12 @@ type app struct {
 	// logVersion is the overview version whose runs the log shows while
 	// logTarget is the overview, empty for the latest.
 	logVersion string
-	logPct     float32
+	logPct     *ui.Signal[float32]
 
 	perReview
 	// drafts holds the unsent text of each thread and question for the
 	// session, by questionDraftKey or thread ID.
-	drafts map[string]string
+	drafts map[string]*ui.Signal[string]
 	runner *runner
 	// streams counts the goroutines that stream agent runs into the store,
 	// so a test can wait for them before its store is removed.
@@ -121,28 +110,27 @@ type app struct {
 	logs    map[*review.Review][]*logRun
 	targets *targets
 
-	sidebarW    float32
-	scopePct    float32
-	mainPct     float32
-	groupsOpen  map[string]*bool
-	md          markdown.Options
-	codeKey     codeThemeKey
-	codeColors  *editor.Theme
-	exportAgent bool
-	reveal      *reveal
+	sidebarW *ui.Signal[float32]
+	scopePct *ui.Signal[float32]
+	mainPct  *ui.Signal[float32]
+	// groupsFolded holds the groups whose files the sidebar hides.
+	groupsFolded map[string]bool
+	md           *markdown.Options
+	codeColors   *editor.Theme
+	exportAgent  bool
 
 	settings     *settingsForm
 	compareForm  *compareForm
-	projectsOpen bool
-	projectNav   pickList
-	branchesOpen bool
-	branchQuery  string
-	branchNav    pickList
-	// refocus names the element that takes the keyboard focus in the
-	// next frame: a picker button once its list closed after a choice
-	// ("project" or "branch"), or a sidebar ("changes" or "files").
-	refocus       string
-	shortcutsOpen bool
+	projectsOpen *ui.Signal[bool]
+	branchesOpen *ui.Signal[bool]
+	branchQuery  *ui.Signal[string]
+	// focus names the place that has the keyboard focus, or that takes it
+	// once it shows: a picker button ("project" or "branch") or a list of
+	// the sidebars ("uncommitted", "commits" or "files"). pageFocus is set
+	// until the page takes the focus.
+	pageFocus     bool
+	focus         *ui.Signal[string]
+	shortcutsOpen *ui.Signal[bool]
 
 	cmdList   []*command
 	cmds      map[string]*command
@@ -150,18 +138,11 @@ type app struct {
 	menuDirty bool
 	km        *keymap
 	platform  platform
-	pending   string // the command the menu bar queued
-	// deferred are the commands chosen in context menus, which run at the
-	// start of the next frame.
-	deferred     []func(ctx *ui.Context)
-	paletteOpen  bool
-	paletteQuery string
-	paletteNav   pickList
+	palette   *uicommand.State
 	// recording is the command whose shortcut the settings record.
-	recording   string
-	recordStart bool
-	keysFilter  string
-	keysNote    string
+	recording  string
+	keysFilter *ui.Signal[string]
+	keysNote   string
 	// saveErr is why the last write of a review or the settings failed;
 	// it clears once a later write works.
 	saveErr string
@@ -176,7 +157,7 @@ type app struct {
 type perReview struct {
 	nav     navigation
 	scrolls map[string]*ui.ScrollState
-	lists   map[page]*cardPage
+	reveal  *reveal
 	panel   sidePanel
 	// exportDone includes the resolved threads in the feedback, and
 	// savedPath is where the feedback was saved last.
@@ -192,7 +173,6 @@ type perReview struct {
 func newPerReview() perReview {
 	return perReview{
 		scrolls: map[string]*ui.ScrollState{},
-		lists:   map[page]*cardPage{},
 		folded:  map[string]bool{},
 	}
 }
@@ -262,22 +242,34 @@ func newPerLoad() perLoad {
 
 func newApp(storage store.Store) *app {
 	app := &app{
-		store:       storage,
-		cfg:         storage.LoadConfig(),
-		startAgent:  agent.Run,
-		perLoad:     newPerLoad(),
-		perReview:   newPerReview(),
-		reviews:     continuity.New(storage),
-		logPct:      50,
-		drafts:      map[string]string{},
-		logs:        map[*review.Review][]*logRun{},
-		groupsOpen:  map[string]*bool{},
-		sidebarW:    280,
-		scopePct:    34,
-		mainPct:     62,
-		exportAgent: true,
-		platform:    platformOf(runtime.GOOS),
+		store:         storage,
+		cfg:           storage.LoadConfig(),
+		version:       ui.NewSignal(0),
+		startAgent:    agent.Run,
+		perLoad:       newPerLoad(),
+		perReview:     newPerReview(),
+		reviews:       continuity.New(storage),
+		logPct:        ui.NewSignal[float32](logPercent),
+		drafts:        map[string]*ui.Signal[string]{},
+		logs:          map[*review.Review][]*logRun{},
+		groupsFolded:  map[string]bool{},
+		sidebarW:      ui.NewSignal[float32](sidebarWidth),
+		scopePct:      ui.NewSignal[float32](scopePercent),
+		mainPct:       ui.NewSignal[float32](mainPercent),
+		exportAgent:   true,
+		compareForm:   newCompareForm(),
+		projectsOpen:  ui.NewSignal(false),
+		branchesOpen:  ui.NewSignal(false),
+		branchQuery:   ui.NewSignal(""),
+		focus:         ui.NewSignal(""),
+		shortcutsOpen: ui.NewSignal(false),
+		palette:       uicommand.NewState(),
+		keysFilter:    ui.NewSignal(""),
+		platform:      platformOf(runtime.GOOS),
 	}
+	app.palette.Width, app.palette.Height = 600, 384
+	app.palette.Label, app.palette.Placeholder, app.palette.EmptyText = "Command palette", "Type a command", "No commands match"
+	app.applyCodeTheme()
 	app.runner = newRunner(app.stream, app.saveReviewOf)
 	app.loader = newScopeLoader(app.reviews, app.async, app.update, app)
 	app.targets = newTargets(app.runner, app.onScreen)
@@ -289,19 +281,13 @@ func newApp(storage store.Store) *app {
 	return app
 }
 
-// update runs fn on the main thread. Tests have no window and run it at
-// once, or put it on queue.
+// update runs fn on the main thread and shows what it changed. Tests have
+// no window and run it at once, or put it on queue.
 func (app *app) update(fn func()) {
+	fn = app.do(fn)
 	switch {
 	case app.win != nil:
-		app.win.Update(func() {
-			fn()
-			for _, other := range []*mygo.Window{app.settingsWin, app.welcomeWin} {
-				if other != nil {
-					other.Invalidate()
-				}
-			}
-		})
+		app.win.Update(fn)
 	case app.queue != nil:
 		app.queue <- fn
 	default:
@@ -401,7 +387,7 @@ func (app *app) closeRepo() {
 	app.unwatch()
 	app.loader.reset()
 	app.perLoad = newPerLoad()
-	app.projectsOpen = false
+	app.projectsOpen.Set(false)
 	app.commits.reset()
 	app.showWelcome()
 }
@@ -755,7 +741,7 @@ func (app *app) setContents(change gitx.FileChange, oldText, newText string, err
 	before, after := editor.NewBuffer(oldText), editor.NewBuffer(newText)
 	before.SetLanguage(lang)
 	after.SetLanguage(lang)
-	diff.state = &editor.DiffState{Old: before, New: after, LineSelection: true, Wrap: false}
+	diff.state = &editor.DiffState{Old: before, New: after, LineHeight: diffLineHeight, LineSelection: true, Wrap: false}
 	diff.oldCode, diff.newCode = highlighterOf(before), highlighterOf(after)
 	if app.keepSnippets() {
 		app.saveReview()
@@ -907,7 +893,7 @@ func (app *app) startOver() {
 	app.release(app.rev)
 	app.leaveReview()
 	app.rev = rev
-	app.drafts = map[string]string{}
+	app.drafts = map[string]*ui.Signal[string]{}
 }
 
 func (app *app) confirmStartOver() {
@@ -930,7 +916,7 @@ func (app *app) confirm(message, detail, button string, fn func()) {
 		res, err := mygo.Dialog.Message(mygo.MessageOptions{
 			Parent: parent, Type: mygo.MessageWarning,
 			Message: message, Detail: detail,
-			Buttons: []string{button, "Cancel"},
+			Buttons: []string{button, "Cancel"}, DestructiveButtons: []int{0},
 		})
 		if err == nil && res.Button == 0 {
 			app.update(fn)

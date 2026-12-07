@@ -41,33 +41,29 @@ func (app *app) leaveGone() {
 	}
 }
 
-// takeFocus gives e the keyboard focus while a.refocus names it, until it
-// has it: a dialog that closes in the same frame gives the focus back to
-// where it was before, after e asked for it.
-func (app *app) takeFocus(element ui.Element, name string) {
-	if app.refocus != name {
-		return
-	}
-	if element.Focused() {
-		app.refocus = ""
-		return
-	}
-	element.Focus()
-}
-
 // openPage goes to the page and puts the keyboard focus on it.
 func (app *app) openPage(page page) {
 	app.nav.goTo(page)
-	app.refocus = "page"
+	app.pageFocus = true
 }
 
 // pageScroll is the scroll of a page, which keeps its place. It takes the
 // keyboard focus that Focus Page and Cmd+1 to Cmd+4 move to the page, so
 // that the arrows and Page Up and Page Down scroll it.
-func (app *app) pageScroll(ctx *ui.Context, page page) ui.Element {
-	scroll := ui.Scroll(ctx.Key("page-" + page.String())).TrackScroll(app.scrollOf(page.String())).Focusable().FocusRing(false)
-	app.takeFocus(scroll, "page")
+func (app *app) pageScroll(page page) ui.Element {
+	scroll := ui.ScrollView().TrackScroll(app.scrollOf(page.String())).Focusable().FocusRing(false)
+	app.takePageFocus(func() { scroll.Focus() })
 	return scroll
+}
+
+// takePageFocus calls focus when the keyboard focus moves to the page.
+func (app *app) takePageFocus(focus func()) {
+	ui.Watch(live(app, func() bool { return app.pageFocus }), func(wanted, _ bool) {
+		if wanted {
+			app.pageFocus = false
+			focus()
+		}
+	})
 }
 
 // scrollOf is the scroll place of a page or a panel, by its key, so that
@@ -75,21 +71,10 @@ func (app *app) pageScroll(ctx *ui.Context, page page) ui.Element {
 func (app *app) scrollOf(key string) *ui.ScrollState {
 	scroll := app.scrolls[key]
 	if scroll == nil {
-		scroll = &ui.ScrollState{}
+		scroll = ui.NewScrollState()
 		app.scrolls[key] = scroll
 	}
 	return scroll
-}
-
-// cardsOf is the place of a page of file cards, as scrollOf is of a page
-// that scrolls.
-func (app *app) cardsOf(page page) *cardPage {
-	cards := app.lists[page]
-	if cards == nil {
-		cards = &cardPage{}
-		app.lists[page] = cards
-	}
-	return cards
 }
 
 func (app *app) pageLabel(page page) string {

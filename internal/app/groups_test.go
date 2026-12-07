@@ -85,6 +85,7 @@ func TestDuplicateTitlesGetOwnPageAndOpenState(t *testing.T) {
 		t.Fatalf("one group hidden: %q", tt.Texts())
 	}
 	app.nav.goTo(page{kindGroup, "Tests #2"})
+	app.changed()
 	tt.Frame()
 	if !tt.HasText("2. Tests") || tt.HasText("1. Tests") {
 		t.Errorf("second group page: %q", tt.Texts())

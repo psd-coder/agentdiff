@@ -1,69 +1,132 @@
 package app
 
 import (
+	"slices"
 	"strings"
+	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown"
 
 	"github.com/psd-coder/agentdiff/internal/review"
 )
 
-func (app *app) threadPanel(ctx *ui.Context) {
-	theme := ctx.Theme()
+func (app *app) threadPanel() {
 	th := app.rev.Thread(app.threadID())
-	if th == nil {
-		return
-	}
-	panelFrame(ctx).Children(func() {
-		panelBar(ctx).Children(func() {
+	id, anchor := th.ID, th.Anchor
+	panelFrame().Children(func() {
+		panelBar().Children(func() {
 			target, linked := overview, true
 			switch {
-			case th.Anchor.File != "":
-				target = page{kindFile, th.Anchor.File}
-			case th.Anchor.Kind != review.AnchorSection:
+			case anchor.File != "":
+				target = page{kindFile, anchor.File}
+			case anchor.Kind != review.AnchorSection:
 				linked = false
 			}
-			if !linked {
-				ui.Text(ctx, th.Anchor.Label()).Bold().SingleLine().Shrink(1).Grow(1)
+			if linked {
+				textLink(anchor.Label(), style.FontWeight(style.Bold), style.TextColor(style.Palette.Text)).Style(style.Grow(1), style.Justify(style.Start)).Tooltip("Go to it").
+					OnClick(app.do(func() { app.nav.goTo(target) }))
 			} else {
-				title := textLink(ctx, th.Anchor.Label(), func(e ui.Element) { e.Bold().TextColor(theme.Text) }).Grow(1).Justify(ui.Start).Tooltip("Go to it")
-				if title.Clicked() {
-					app.nav.goTo(target)
-				}
+				ui.Text(anchor.Label()).Style(style.FontWeight(style.Bold), style.SingleLine(true), style.Shrink(1), style.Grow(1))
 			}
-			app.cmdButton(ctx, "thread-log", th.ID, "Log")
-			app.cmdButton(ctx, "close-thread", th.ID, "Close")
+			app.cmdButton("thread-log", id, "Log")
+			app.cmdButton("close-thread", id, "Close")
 		})
-		if th.Anchor.Quote != "" && th.Anchor.Kind == review.AnchorLines {
-			codeText(ctx, strings.TrimRight(th.Anchor.Quote, "\n")).MaxLines(8).
-				Padding(theme.Space(2), theme.Space(3)).Background(theme.Surface).BorderWidth(0, 0, 1, 0).BorderColor(theme.Border).Selectable()
+		if anchor.Quote != "" && anchor.Kind == review.AnchorLines {
+			codeText(strings.TrimRight(anchor.Quote, "\n")).Style(style.MaxLines(8), style.Padding(space(2), space(3)), style.Background(style.Palette.Surface), style.BorderColor(style.Palette.Border), style.BorderWidth(0, 0, 1, 0)).Selectable()
 		}
-		ui.Scroll(ctx).Grow(1).FillWidth().Children(func() {
-			ui.Column(ctx).Gap(theme.Space(3)).Padding(theme.Space(3)).Children(func() {
-				if len(th.Messages) == 0 {
-					ui.Text(ctx, "Write a comment for the coding agent, or ask the review agent a question. Each thread is a separate conversation.").TextColor(theme.TextMuted)
-				}
-				run := app.runner.run(app.rev, th.ID)
-				for i := range th.Messages {
-					if run != nil && run.ex.Reply() == i {
-						app.pendingReply(ctx, th, run)
-					}
-					app.message(ctx, th, i)
-				}
-				if run != nil && run.ex.Reply() == len(th.Messages) {
-					app.pendingReply(ctx, th, run)
-				}
+		ui.ScrollView().Style(style.Grow(1), style.MinHeight(0), style.Width(style.Fill)).Children(func() {
+			ui.Column().Style(style.Gap(space(3)), style.Padding(space(3))).Children(func() {
+				entries := live(app, func() []threadEntry { return app.threadEntries(id) })
+				ui.Show(func() bool { return len(entries()) == 0 }, func() {
+					ui.Text("Write a comment for the coding agent, or ask the review agent a question. Each thread is a separate conversation.").Style(style.TextColor(style.Palette.TextMuted))
+				})
+				ui.For(entries, func(entry threadEntry) int { return entry.key }, func(entry threadEntry) { app.threadEntry(id, entry) })
 			})
 		})
-		app.threadComposer(ctx, th)
-		panelFooter(ctx).Children(func() {
-			app.cmdCheckbox(ctx, "include-thread", "exclude-thread", th.ID, "In feedback")
-			app.cmdCheckbox(ctx, "resolve-thread", "reopen-thread", th.ID, "Resolved")
-			ui.Spacer(ctx)
-			app.cmdButton(ctx, "delete-thread", th.ID, "Delete")
+		app.threadComposer(id)
+		panelFooter().Children(func() {
+			app.cmdCheckbox("include-thread", "exclude-thread", id, "In feedback")
+			app.cmdCheckbox("resolve-thread", "reopen-thread", id, "Resolved")
+			ui.Spacer()
+			app.cmdButton("delete-thread", id, "Delete")
 		})
 	})
+}
+
+// pendingEntry is the key of the answer the agent writes now.
+const pendingEntry = -1
+
+// threadEntry is a message of a thread, or the answer the agent writes
+// now, whose key is pendingEntry.
+type threadEntry struct {
+	key       int
+	who       string
+	at        time.Time
+	user      bool
+	text, err string
+}
+
+func (app *app) threadEntries(id string) []threadEntry {
+	th := app.rev.Thread(id)
+	var entries []threadEntry
+	pending := func(at int) {
+		if run := app.runner.run(app.rev, id); run != nil && run.ex.Reply() == at {
+			entries = append(entries, threadEntry{key: pendingEntry, who: th.Agent.Name(), at: run.started})
+		}
+	}
+	for i, m := range th.Messages {
+		pending(i)
+		entry := threadEntry{key: i, who: "You", at: m.Time, user: m.Role == review.RoleUser, text: m.Text, err: m.Err}
+		if m.Role == review.RoleAgent {
+			entry.who = th.Agent.Name()
+		}
+		entries = append(entries, entry)
+	}
+	pending(len(th.Messages))
+	return entries
+}
+
+func (app *app) threadEntry(id string, entry threadEntry) {
+	ui.Column().Style(style.Gap(space(1))).Children(func() {
+		messageHeader(entry.who, entry.at)
+		switch {
+		case entry.key == pendingEntry:
+			activityLine(app.activityOf(id))
+			app.streamedText(id)
+		case entry.user:
+			bubble(entry.text)
+		default:
+			if entry.text != "" {
+				app.markdown(entry.text)
+			}
+			if entry.err != "" {
+				errorText(entry.err)
+			}
+		}
+	})
+}
+
+// activityOf is what the run of the target does now.
+func (app *app) activityOf(target string) func() string {
+	return live(app, func() string {
+		if run := app.runner.run(app.rev, target); run != nil {
+			return run.activity
+		}
+		return ""
+	})
+}
+
+// streamedText shows the text the run of the target wrote so far.
+func (app *app) streamedText(target string) {
+	text := live(app, func() string {
+		if run := app.runner.run(app.rev, target); run != nil {
+			return run.text
+		}
+		return ""
+	})
+	ui.Show(func() bool { return text() != "" }, func() { markdown.Stream(text, false, app.md) })
 }
 
 func (app *app) closeThread() {
@@ -71,104 +134,79 @@ func (app *app) closeThread() {
 	app.panel = nil
 }
 
-// pendingReply is the answer the agent writes in the thread now.
-func (app *app) pendingReply(ctx *ui.Context, th *review.Thread, run *agentRun) {
-	theme := ctx.Theme()
-	ui.Column(ctx.Key("pending")).Gap(theme.Space(1)).Children(func() {
-		messageHeader(ctx, th.Agent.Name(), run.started)
-		activityLine(ctx, run.activity)
-		if run.text != "" {
-			markdown.Stream(ctx, run.text, &app.md)
+func (app *app) threadComposer(id string) {
+	placeholder := live(app, func() string {
+		if th := app.rev.Thread(id); th != nil && len(th.Messages) > 0 {
+			return "Reply"
 		}
+		return "Comment, or question for the agent"
 	})
-}
-
-func (app *app) message(ctx *ui.Context, th *review.Thread, index int) {
-	theme := ctx.Theme()
-	message := th.Messages[index]
-	ui.Column(ctx.Key(index)).Gap(theme.Space(1)).Children(func() {
-		who := "You"
-		if message.Role == review.RoleAgent {
-			who = th.Agent.Name()
-		}
-		messageHeader(ctx, who, message.Time)
-		if message.Role == review.RoleUser {
-			bubble(ctx, message.Text)
-			return
-		}
-		if message.Text != "" {
-			markdown.View(ctx, message.Text, &app.md)
-		}
-		if message.Err != "" {
-			errorText(ctx, message.Err)
-		}
-	})
-}
-
-func (app *app) threadComposer(ctx *ui.Context, th *review.Thread) {
-	busy := app.busy(th.ID)
-	placeholder := "Comment, or question for the agent"
-	if len(th.Messages) > 0 {
-		placeholder = "Reply"
-	}
 	send := func(text string) bool {
-		if app.busy(th.ID) {
+		if app.busy(id) {
 			return false
 		}
-		app.ask(app.rev, th, text)
+		app.ask(app.rev, app.rev.Thread(id), text)
 		return true
 	}
-	app.composer(ctx, th.ID, placeholder, send, func(draft string, submit func()) {
-		empty := strings.TrimSpace(draft) == ""
-		app.cmdButton(ctx, "stop-thread", th.ID, "Stop")
-		ui.Button(ctx, "Comment").Disabled(empty).Tooltip("Add to the feedback without asking the agent").OnClick(func() {
-			app.comment(th, draft)
-			app.drafts[th.ID] = ""
-		})
-		ui.PrimaryButton(ctx, "Ask agent").Disabled(empty || busy).Tooltip("Send to the review agent (" + app.platform.keyLabel("CmdOrCtrl+Enter") + ")").OnClick(submit)
+	app.composer(id, placeholder, send, func(draft *ui.Signal[string], submit func()) {
+		empty := func() bool { return strings.TrimSpace(draft.Get()) == "" }
+		app.cmdButton("stop-thread", id, "Stop")
+		ui.Button("Comment").Disabled(empty).Tooltip("Add to the feedback without asking the agent").OnClick(app.do(func() {
+			app.comment(app.rev.Thread(id), draft.Peek())
+			draft.Set("")
+		}))
+		ui.PrimaryButton("Ask agent").Disabled(live(app, func() bool { return empty() || app.busy(id) })).
+			Tooltip("Send to the review agent (" + app.platform.keyLabel("CmdOrCtrl+Enter") + ")").OnClick(submit)
 	})
 }
 
-func (app *app) threadsPage(ctx *ui.Context) {
-	theme := ctx.Theme()
-	app.pageScroll(ctx, page{kind: kindThreads}).Grow(1).FillWidth().Children(func() {
-		pageColumn(ctx).Gap(theme.Space(2.5)).Children(func() {
-			pageTitle(ctx, "Questions")
-			app.questionsList(ctx)
-			pageTitle(ctx, "Comments").Margin(theme.Space(4), 0, 0, 0)
-			threadCount := 0
-			for _, th := range app.rev.Threads {
-				if len(th.Messages) > 0 {
-					app.threadRow(ctx, th)
-					threadCount++
-				}
-			}
-			if threadCount == 0 {
-				ui.Text(ctx, "No comments yet. Click + next to a line in a diff, select line numbers, or use Discuss on the overview.").TextColor(theme.TextMuted)
-			}
+func (app *app) threadsPage() {
+	app.pageScroll(page{kind: kindThreads}).Style(style.Grow(1), style.MinHeight(0), style.Width(style.Fill)).Children(func() {
+		pageColumn().Style(style.Gap(space(2.5))).Children(func() {
+			pageTitle("Questions")
+			app.questionsList()
+			pageTitle("Comments").Style(style.Margin(space(4), 0, 0, 0))
+			written := func(th *review.Thread) bool { return len(th.Messages) > 0 }
+			app.threadRows(written)
+			ui.Show(live(app, func() bool { return !slices.ContainsFunc(app.rev.Threads, written) }), func() {
+				ui.Text("No comments yet. Click + next to a line in a diff, select line numbers, or use Discuss on the overview.").Style(style.TextColor(style.Palette.TextMuted))
+			})
 		})
 	})
 }
 
-func (app *app) threadRow(ctx *ui.Context, th *review.Thread) {
-	theme := ctx.Theme()
-	row := linkCard(ctx.Key("row-" + th.ID))
-	row.ContextMenu(func(m *ui.Menu) {
-		app.cmdMenu(ctx, m, th.ID, "resolve-thread", "reopen-thread", "include-thread", "exclude-thread",
-			"", "stop-thread", "thread-log", "", "delete-thread")
-	})
-	row.Children(func() {
-		anchorLabel(ctx, th.Anchor.Label())
-		ui.Text(ctx, excerpt(firstMessage(th), 300)).MaxLines(2)
-		ui.Row(ctx).Gap(theme.Space(2)).AlignItems(ui.Center).Children(func() {
-			smallCaption(ctx, app.threadMeta(th))
-			targetMark(ctx, app.state(th.ID))
-		})
-	})
-	if row.Clicked() {
-		app.openThread(th.ID)
-		if th.Anchor.File != "" {
-			app.nav.goTo(page{kindFile, th.Anchor.File})
+// threadItem is a thread in a list of threads.
+type threadItem struct {
+	id, label, text, meta, file string
+}
+
+// threadRows lists the threads of the review that keep reports.
+func (app *app) threadRows(keep func(*review.Thread) bool) {
+	items := live(app, func() []threadItem {
+		var items []threadItem
+		for _, th := range app.rev.Threads {
+			if keep(th) {
+				items = append(items, threadItem{th.ID, th.Anchor.Label(), excerpt(firstMessage(th), 300), app.threadMeta(th), th.Anchor.File})
+			}
 		}
-	}
+		return items
+	})
+	ui.For(items, func(item threadItem) string { return item.id }, func(item threadItem) {
+		linkCard().ContextMenu(func(m *ui.Menu) {
+			app.cmdMenu(m, item.id, "resolve-thread", "reopen-thread", "include-thread", "exclude-thread",
+				"", "stop-thread", "thread-log", "", "delete-thread")
+		}).OnClick(app.do(func() {
+			app.openThread(item.id)
+			if item.file != "" {
+				app.nav.goTo(page{kindFile, item.file})
+			}
+		})).Children(func() {
+			anchorLabel(item.label)
+			ui.Text(item.text).Style(style.MaxLines(2))
+			ui.Row().Style(style.Gap(space(2)), style.Align(style.Center)).Children(func() {
+				smallCaption(item.meta)
+				app.targetMark(item.id)
+			})
+		})
+	})
 }

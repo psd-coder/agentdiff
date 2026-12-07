@@ -205,18 +205,14 @@ func (app *app) keymap() *keymap {
 	return app.km
 }
 
-// keysChanged saves the keys, and has the next frame put them in the
-// menu bar: a change can come from a click on the menu bar itself.
+// keysChanged saves the keys, and puts them in the menu bar.
 func (app *app) keysChanged() {
 	app.cfg.Keys = app.keymap().overrides()
 	app.saveConfig()
 	app.menuDirty = true
-	if app.win != nil {
-		app.win.Invalidate()
-	}
 }
 
-// updateMenu puts the keys changed since the last frame in the menu bar.
+// updateMenu puts the keys changed since the last call in the menu bar.
 func (app *app) updateMenu() {
 	if app.menuDirty && app.win != nil {
 		mygo.App.SetMenu(app.menu())
@@ -224,20 +220,29 @@ func (app *app) updateMenu() {
 	app.menuDirty = false
 }
 
-// commandKeys runs, by their keys, the commands the menu bar does not
-// hold, while no shortcut is being recorded.
-func (app *app) commandKeys(uiContext *ui.Context) {
+// keyCommand is a command the menu bar does not hold, with its keys.
+type keyCommand struct {
+	id   string
+	mods ui.Modifiers
+	key  ui.Key
+}
+
+// keyCommands are the commands the menu bar does not hold that have keys.
+// There are none while a shortcut is being recorded.
+func (app *app) keyCommands() []keyCommand {
 	if app.recording != "" {
-		return
+		return nil
 	}
+	var out []keyCommand
 	inMenu := app.menuIDs()
 	for _, cm := range app.cachedCommands() {
 		keys := app.keymap().of(cm.id)
 		if keys == "" || inMenu[cm.id] {
 			continue
 		}
-		if mods, key, ok := app.platform.parseAccelerator(keys); ok && uiContext.Shortcut(mods, key) {
-			app.runHere(uiContext, cm.id)
+		if mods, key, ok := app.platform.parseAccelerator(keys); ok {
+			out = append(out, keyCommand{cm.id, mods, key})
 		}
 	}
+	return out
 }

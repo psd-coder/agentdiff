@@ -3,9 +3,9 @@ package app
 import (
 	"cmp"
 	"fmt"
-	"slices"
 	"strings"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 
@@ -15,9 +15,14 @@ import (
 
 const (
 	threadCardHeight = 58
-	cardBorder       = 1
-	cardRadius       = 8
-	cardGap          = 24
+	// diffLineHeight makes the lines of a diff 20 DIPs high at the font size
+	// of the editor, 13. MyGo takes the height of a card's diff from lines
+	// rounded to whole pixels of a 1x screen, so a height with a fraction
+	// leaves a gap at the end of the card on a Retina screen.
+	diffLineHeight = 20.0 / 13
+	cardBorder     = 1
+	cardRadius     = 8
+	cardGap        = 24
 	// pageInset is how far the content of a page is from its sides.
 	pageInset = 12
 	// bigFileLines is how many changed lines fold a card from the start:
@@ -25,82 +30,84 @@ const (
 	bigFileLines = 1000
 )
 
-func (app *app) filePage(ctx *ui.Context, file string) {
-	diff := app.diffs[file]
-	if diff == nil {
-		emptyState(ctx, "File not in this scope", file)
-		return
-	}
-	ui.Column(ctx).Fill().Children(func() {
-		app.fileHeader(ctx, diff, true)
-		app.fileThreads(ctx, file)
-		app.diffBody(ctx, diff, false)
+func (app *app) filePage(file string) {
+	ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
+		ui.DynamicOn(live(app, func() *fileDiff { return app.diffs[file] }), func(diff *fileDiff) {
+			if diff == nil {
+				emptyState("File not in this scope", file)
+				return
+			}
+			app.fileHeader(diff, true)
+			app.fileThreads(file)
+			app.diffBody(diff, false)
+		})
 	})
-	if request := app.reveal; request != nil && request.file == file && diff.state != nil {
-		app.reveal = nil
-		diff.state.GoToHunk(request.hunk)
-	}
 }
 
-func (app *app) groupPage(ctx *ui.Context, gi string) {
-	theme := ctx.Theme()
-	index, ok := app.groupIndex(gi)
-	if !ok {
-		app.overviewPage(ctx, "")
-		return
+func (app *app) groupPage(id string) {
+	type groupModel struct {
+		title, summary string
 	}
-	group := app.groups()[index]
-	rows := app.cardRows([]pageRow{{kind: titleRow}}, group.Files)
-	app.cardList(ctx, page{kindGroup, gi}, rows, func(pageRow) {
-		diffPageHeader(ctx).AlignItems(ui.Start).Children(func() {
-			ui.Column(ctx).Gap(theme.Space(1.5)).Grow(1).Shrink(1).Children(func() {
-				heading(ctx, fmt.Sprintf("%d. %s", index+1, group.Title))
-				if group.Summary != "" {
-					ui.Text(ctx, group.Summary).TextColor(theme.TextMuted)
-				}
+	read := func() groupModel {
+		index, ok := app.groupIndex(id)
+		if !ok {
+			return groupModel{}
+		}
+		group := app.groups()[index]
+		return groupModel{fmt.Sprintf("%d. %s", index+1, group.Title), group.Summary}
+	}
+	rows := func() []pageRow { return app.cardRows([]pageRow{{kind: titleRow}}, app.groupFiles(id)) }
+	app.cardList(rows, func(pageRow) {
+		diffPageHeader().Style(style.Align(style.Start)).Children(func() {
+			ui.Column().Style(style.Gap(space(1.5)), style.Grow(1), style.Shrink(1)).Children(func() {
+				part(app, read, func(group groupModel) {
+					heading(group.title)
+					if group.summary != "" {
+						ui.Text(group.summary).Style(style.TextColor(style.Palette.TextMuted))
+					}
+				})
 			})
-			app.cmdButton(ctx, "mark-group-viewed", gi, "Mark all as viewed")
-			app.cmdButton(ctx, "mark-group-not-viewed", gi, "Mark all as not viewed")
-			app.layoutSwitch(ctx)
+			app.cmdButton("mark-group-viewed", id, "Mark all as viewed")
+			app.cmdButton("mark-group-not-viewed", id, "Mark all as not viewed")
+			app.layoutSwitch()
 		})
 	})
 }
 
 // allPage shows the diff of every file of the scope, in the order the
 // sidebar lists them.
-func (app *app) allPage(ctx *ui.Context) {
-	theme := ctx.Theme()
-	add, del, _ := app.changeTotals()
-	rows := []pageRow{{kind: titleRow}}
-	groups := app.groups()
-	if app.cfg.FlatFiles {
-		rows = app.cardRows(rows, app.fileNames())
-	} else {
-		for i, g := range groups {
-			rows = app.cardRows(append(rows, pageRow{kind: groupRow, group: i}), g.Files)
+func (app *app) allPage() {
+	rows := func() []pageRow {
+		rows := []pageRow{{kind: titleRow}}
+		if app.cfg.FlatFiles {
+			return app.cardRows(rows, app.fileNames())
 		}
+		for i, g := range app.groups() {
+			rows = app.cardRows(append(rows, pageRow{kind: groupRow, title: fmt.Sprintf("%d. %s", i+1, g.Title)}), g.Files)
+		}
+		return rows
 	}
-	app.cardList(ctx, page{kind: kindAll}, rows, func(r pageRow) {
+	app.cardList(rows, func(r pageRow) {
 		if r.kind == groupRow {
-			group := groups[r.group]
-			cardTitle(ctx, fmt.Sprintf("%d. %s", r.group+1, group.Title)).Padding(theme.Space(1), theme.Space(5), cardGap/2, theme.Space(5))
+			cardTitle(r.title).Style(style.Padding(space(1), space(5), cardGap/2, space(5)))
 			return
 		}
-		diffPageHeader(ctx).AlignItems(ui.Center).Children(func() {
-			heading(ctx, "All files diff")
-			ui.Text(ctx, fmt.Sprintf("%d files", len(app.files))).TextColor(theme.TextMuted)
-			diffStat(ctx, add, del)
-			ui.Spacer(ctx)
-			app.cmdButton(ctx, "mark-all-viewed", "", "Mark all as viewed")
-			app.cmdButton(ctx, "mark-all-not-viewed", "", "Mark all as not viewed")
-			app.layoutSwitch(ctx)
+		diffPageHeader().Style(style.Align(style.Center)).Children(func() {
+			heading("All files diff")
+			part(app, app.changeTotals, func(totals changeTotals) {
+				ui.Textf("%d files", totals.files).Style(style.TextColor(style.Palette.TextMuted))
+				diffStat(totals.additions, totals.deletions)
+			})
+			ui.Spacer()
+			app.cmdButton("mark-all-viewed", "", "Mark all as viewed")
+			app.cmdButton("mark-all-not-viewed", "", "Mark all as not viewed")
+			app.layoutSwitch()
 		})
 	})
 }
 
-func diffPageHeader(ctx *ui.Context) ui.Element {
-	theme := ctx.Theme()
-	return ui.Row(ctx).Gap(theme.Space(3)).Padding(theme.Space(4), theme.Space(5)).Margin(0, 0, cardGap/2, 0).BorderWidth(0, 0, 1, 0).BorderColor(theme.Border)
+func diffPageHeader() ui.Element {
+	return ui.Row().Style(style.Gap(space(3)), style.Padding(space(4), space(5)), style.Margin(0, 0, cardGap/2, 0), style.BorderColor(style.Palette.Border), style.BorderWidth(0, 0, 1, 0))
 }
 
 type rowKind uint8
@@ -119,112 +126,89 @@ const (
 // that it pushes the pinned header away at the end of its card.
 type pageRow struct {
 	kind  rowKind
-	group int
+	title string
 	file  string
+	diff  *fileDiff
 }
 
 // cardRows adds the rows of the cards of the files to rows: a header, the
 // diff of a file not folded, and a gap.
 func (app *app) cardRows(rows []pageRow, files []string) []pageRow {
 	for _, f := range files {
-		if app.diffs[f] == nil {
+		diff := app.diffs[f]
+		if diff == nil {
 			continue
 		}
-		rows = append(rows, pageRow{kind: headRow, file: f})
+		rows = append(rows, pageRow{kind: headRow, file: f, diff: diff})
 		if !app.isFolded(f) {
-			rows = append(rows, pageRow{kind: bodyRow, file: f})
+			rows = append(rows, pageRow{kind: bodyRow, file: f, diff: diff})
 		}
 		rows = append(rows, pageRow{kind: gapRow, file: f})
 	}
 	return rows
 }
 
-// cardPage is the place of a page of file cards, and the file whose open
-// card has its header pinned at the top.
-type cardPage struct {
-	list   ui.ListState
-	pinned string
+// cardKey names a row of a page of file cards, for the list to keep it.
+type cardKey struct {
+	kind        rowKind
+	title, file string
 }
 
-// cardList shows the cards of a page, building only the rows in view, as
-// a page with thousands of changed lines lays out slowly. other builds the
+// cardList shows the cards of a page, making only the rows in view, as a
+// page with thousands of changed lines lays out slowly. other makes the
 // rows that are not cards.
-func (app *app) cardList(ctx *ui.Context, pg page, rows []pageRow, other func(pageRow)) {
-	theme := ctx.Theme()
-	cards := app.cardsOf(pg)
-	listState := &cards.list
-	// A card folded under its pinned header would leave the page where
-	// its diff ended: the folded card goes to the top instead.
-	if pinnedFile := cards.pinned; pinnedFile != "" && app.isFolded(pinnedFile) {
-		if index := slices.Index(rows, pageRow{kind: headRow, file: pinnedFile}); index >= 0 {
-			listState.ScrollTo(index, ui.Start)
-		}
-	}
-	cards.pinned = ""
-	listState.Key = func(i int) any { return rows[i] }
-	listState.Header = func(i int) bool { return rows[i].kind == headRow || rows[i].kind == gapRow }
-	list := ui.List(ctx.Key("page-"+pg.String()), listState, len(rows)).Grow(1).FillWidth().Focusable().FocusRing(false)
-	top := list.LayoutBounds().Y
-	list.Rows(func(lr ui.ListRow) {
-		cardRow := rows[lr.Index]
-		diff := app.diffs[cardRow.file]
-		switch cardRow.kind {
+func (app *app) cardList(rows func() []pageRow, other func(pageRow)) {
+	var list *ui.ListElement[pageRow, cardKey]
+	key := func(r pageRow) cardKey { return cardKey{r.kind, r.title, r.file} }
+	list = ui.List(live(app, rows), key, func(r pageRow, lr ui.ListRow) {
+		switch r.kind {
 		case headRow:
-			folded := app.isFolded(cardRow.file)
-			row := ui.Column(ctx.Key("head:"+cardRow.file)).Padding(0, pageInset)
-			// The list pins a header at its top, where it is square, and
-			// pushes it up at the end of its card, where it rounds its
-			// bottom as the card does.
-			at := row.LayoutBounds()
-			pinned := at.H > 0 && at.Y <= top
-			pushed := pinned && at.Y < top
-			if pinned && !folded {
-				cards.pinned = cardRow.file
-			}
-			row.Children(func() {
-				head := app.fileHeader(ctx, diff, false).Border(cardBorder, theme.Border)
-				switch {
-				case pinned:
-					// The line under the page's top bar is its top border.
-					head.BorderWidth(0, cardBorder, cardBorder, cardBorder).Padding(theme.Space(2)+cardBorder, theme.Space(3), theme.Space(2), theme.Space(3))
-					if pushed {
-						head.Radius(0, 0, cardRadius, cardRadius)
-					}
-				case folded:
-					head.Radius(cardRadius)
-				default:
-					head.Radius(cardRadius, cardRadius, 0, 0)
+			app.cardHead(r)
+			app.keepFoldedInView(r.file, func() {
+				if lr.Element().LayoutBounds().Y <= list.LayoutBounds().Y {
+					list.ScrollTo(lr.Index(), style.Start)
 				}
 			})
 		case bodyRow:
-			ui.Column(ctx.Key("body:"+cardRow.file)).Padding(0, pageInset).Children(func() {
-				ui.Column(ctx).BorderWidth(0, cardBorder, cardBorder, cardBorder).BorderColor(theme.Border).Radius(0, 0, cardRadius, cardRadius).Children(func() {
-					app.fileThreads(ctx, cardRow.file)
-					app.diffBody(ctx, diff, true)
-					app.cardCorners(ctx)
+			ui.Column().Style(style.Padding(0, pageInset)).Children(func() {
+				ui.Column().Style(style.BorderColor(style.Palette.Border), style.BorderWidth(0, cardBorder, cardBorder, cardBorder), style.Radius(0, 0, cardRadius, cardRadius), style.Overflow(style.Clip)).Children(func() {
+					app.fileThreads(r.file)
+					app.diffBody(r.diff, true)
 				})
 			})
 		case gapRow:
-			ui.Box(ctx.Key("gap:" + cardRow.file)).Height(cardGap)
+			ui.Box().Style(style.Height(cardGap), style.Background(style.Palette.Background))
 		default:
-			ui.Column(ctx).Children(func() { other(cardRow) })
+			other(r)
 		}
-	})
-	app.takeFocus(list, "page")
+	}).Header(func(r pageRow) bool { return r.kind == headRow || r.kind == gapRow }).Style(style.Grow(1), style.MinHeight(0), style.Width(style.Fill))
+	list.Focusable().FocusRing(false)
+	app.takePageFocus(func() { list.Focus() })
 }
 
-// cardCorners paints the rounded bottom corners of a card over its diff.
-// The GPU renderer rounds the innermost clip alone, and the diff clips its
-// own content, so a card that clipped its content would clip it to a
-// square. A ring in the color of the page covers the content outside the
-// corners, and the border goes over the content.
-func (app *app) cardCorners(ctx *ui.Context) {
-	theme := ctx.Theme()
-	const ring float32 = cardBorder + cardRadius
-	ui.Box(ctx).Absolute().Left(-ring).Top(0).Right(-ring).Bottom(-ring).
-		Radius(0, 0, 2*cardRadius, 2*cardRadius).BorderWidth(0, cardRadius, cardRadius, cardRadius).BorderColor(theme.Background).PassThrough()
-	ui.Box(ctx).Absolute().Left(-cardBorder).Top(0).Right(-cardBorder).Bottom(-cardBorder).
-		Radius(0, 0, cardRadius, cardRadius).BorderWidth(0, cardBorder, cardBorder, cardBorder).BorderColor(theme.Border).PassThrough()
+// keepFoldedInView calls show as the card of the file folds. A card folded
+// under its pinned header would leave the page where its diff ended.
+func (app *app) keepFoldedInView(file string, show func()) {
+	open := !app.isFolded(file)
+	ui.Watch(live(app, func() bool { return app.isFolded(file) }), func(folded, _ bool) {
+		if folded && open {
+			show()
+		}
+		open = !folded
+	})
+}
+
+// cardHead is the header of a card. It is square at its bottom while its
+// diff shows under it. The background keeps the diff that scrolls under a
+// pinned header out of its rounded corners.
+func (app *app) cardHead(row pageRow) {
+	ui.Column().Style(style.Padding(0, pageInset), style.Background(style.Palette.Background)).Children(func() {
+		head := app.fileHeader(row.diff, false)
+		head.Style(
+			style.BorderWidth(cardBorder), style.BorderColor(style.Palette.Border), style.Radius(cardRadius, cardRadius, 0, 0),
+			style.When(live(app, func() bool { return app.isFolded(row.file) }), style.Radius(cardRadius)),
+		)
+	})
 }
 
 func statusLabel(fileChange gitx.FileChange) string {
@@ -239,82 +223,98 @@ func statusLabel(fileChange gitx.FileChange) string {
 	return string(fileChange.Status)
 }
 
-func (app *app) fileHeader(ctx *ui.Context, diff *fileDiff, onPage bool) ui.Element {
-	theme := ctx.Theme()
+// selectedRange is the lines of a diff the reader selected, if any.
+type selectedRange struct {
+	lines editor.DiffLineRange
+	any   bool
+	ready bool
+}
+
+func (app *app) fileHeader(diff *fileDiff, onPage bool) ui.Element {
 	change := diff.change
-	head := ui.Row(ctx).Gap(theme.Space(2.5)).Padding(theme.Space(2), theme.Space(3)).AlignItems(ui.Center).Background(theme.Surface)
+	head := ui.Row().Style(style.Gap(space(2.5)), style.Padding(space(2), space(3)), style.Align(style.Center), style.Background(style.Palette.Surface))
 	if onPage {
-		head.BorderWidth(0, 0, 1, 0).BorderColor(theme.Border)
+		head.Style(style.BorderWidth(0, 0, 1, 0), style.BorderColor(style.Palette.Border))
 	}
-	head.Children(func() {
-		if !onPage {
-			app.foldButton(ctx, change.Path)
+	selected := func() selectedRange {
+		if diff.state == nil {
+			return selectedRange{}
 		}
+		lines, any := diff.state.SelectedLines()
+		return selectedRange{lines, any, true}
+	}
+	return head.Children(func() {
 		if onPage {
-			ui.Text(ctx, change.Path).Font(monoFont).Bold().SingleLine().Shrink(1).Selectable()
-		} else if textLink(ctx, change.Path, func(e ui.Element) { e.Font(monoFont).Bold().TextColor(theme.Text) }).Tooltip("Open the file on its own page").Clicked() {
-			app.nav.goTo(page{kindFile, change.Path})
+			ui.Text(change.Path).TruncateStart().Style(style.Font(monoFont), style.FontWeight(style.Bold), style.SingleLine(true), style.Shrink(1)).Selectable()
+		} else {
+			app.foldButton(change.Path)
+			textLink(change.Path, style.Font(monoFont), style.FontWeight(style.Bold), style.TextColor(style.Palette.Text)).Tooltip("Open the file on its own page").
+				OnClick(app.do(func() { app.nav.goTo(page{kindFile, change.Path}) }))
 		}
-		ui.Badge(ctx, statusLabel(change))
-		diffStat(ctx, change.Additions, change.Deletions).FontSize(fontSmall)
-		if diff.state != nil {
-			if _, ok := diff.state.SelectedLines(); !ok {
-				smallCaption(ctx, "Click a line number, then Shift+click another to select a range").SingleLine().Shrink(1)
+		ui.Badge(statusLabel(change))
+		diffStat(change.Additions, change.Deletions).Style(style.FontSize(fontSmall))
+		// The hint takes the room the rest leaves, so it never cuts the path.
+		ui.Show(live(app, func() bool { sel := selected(); return sel.ready && !sel.any }), func() {
+			smallCaption("Click a line number, then Shift+click another to select a range").Style(style.SingleLine(true), style.Grow(1), style.Width(0))
+		}, func() { ui.Spacer() })
+		part(app, selected, func(sel selectedRange) {
+			if !sel.any {
+				return
 			}
-		}
-		ui.Spacer(ctx)
-		if diff.state != nil {
-			if selection, ok := diff.state.SelectedLines(); ok {
-				label := fmt.Sprintf("Comment on line %d", selection.Start+1)
-				if selection.End > selection.Start {
-					label = fmt.Sprintf("Comment on lines %d–%d", selection.Start+1, selection.End+1)
-				}
-				app.cmdButton(ctx, "comment-lines", change.Path, label)
+			label := fmt.Sprintf("Comment on line %d", sel.lines.Start+1)
+			if sel.lines.End > sel.lines.Start {
+				label = fmt.Sprintf("Comment on lines %d–%d", sel.lines.Start+1, sel.lines.End+1)
 			}
-		}
-		app.cmdButton(ctx, "comment-file", change.Path, "Comment on file")
+			app.cmdButton("comment-lines", change.Path, label)
+		})
+		app.cmdButton("comment-file", change.Path, "Comment on file")
 		if onPage {
-			app.layoutSwitch(ctx)
+			app.layoutSwitch()
 		}
-		app.cmdCheckbox(ctx, "mark-viewed", "mark-not-viewed", change.Path, "Viewed")
+		app.cmdCheckbox("mark-viewed", "mark-not-viewed", change.Path, "Viewed")
 	})
-	return head
 }
 
 // foldButton folds the card of the file to its header, or unfolds it.
-func (app *app) foldButton(ctx *ui.Context, file string) {
-	folded := app.isFolded(file)
-	tip, label := "Fold the diff", "Fold"
-	if folded {
-		tip, label = "Unfold the diff", "Unfold"
+func (app *app) foldButton(file string) {
+	named := func(open, folded string) func() string {
+		return live(app, func() string {
+			if app.isFolded(file) {
+				return folded
+			}
+			return open
+		})
 	}
-	btn := ghostButton(ctx.Key("fold")).Expanded(!folded).Label(label).Tooltip(tip)
-	btn.Children(func() { disclosureArrow(ctx, !folded) })
-	if btn.Clicked() {
-		app.folded[file] = !folded
-	}
+	open := live(app, func() bool { return !app.isFolded(file) })
+	ghostButton().Expanded(open).Label(named("Fold", "Unfold")).Tooltip(named("Fold the diff", "Unfold the diff")).
+		OnClick(app.do(func() { app.folded[file] = !app.isFolded(file) })).
+		Children(func() { disclosureArrow(open) })
 }
 
 // layoutSwitch picks split or unified diffs, for every diff in the app.
-func (app *app) layoutSwitch(ctx *ui.Context) {
-	app.cmdSegmented(ctx, []string{"split-diffs", "unified-diffs"}, "Split", "Unified").Label("Diff layout")
+func (app *app) layoutSwitch() {
+	app.cmdSegmented([]string{"split-diffs", "unified-diffs"}, "Split", "Unified").Label("Diff layout")
 }
 
-func (app *app) fileThreads(ctx *ui.Context, file string) {
-	theme := ctx.Theme()
-	var threads []*review.Thread
-	for _, th := range app.rev.ThreadsOn(file) {
-		if th.Anchor.Kind == review.AnchorFile && (len(th.Messages) > 0 || th.ID == app.threadID()) {
-			threads = append(threads, th)
+func (app *app) fileThreads(file string) {
+	read := func() []string {
+		var ids []string
+		for _, th := range app.rev.ThreadsOn(file) {
+			if th.Anchor.Kind == review.AnchorFile && (len(th.Messages) > 0 || th.ID == app.threadID()) {
+				ids = append(ids, th.ID)
+			}
 		}
+		return ids
 	}
-	if len(threads) == 0 {
-		return
-	}
-	ui.Column(ctx).Gap(theme.Space(1.5)).Padding(theme.Space(2), theme.Space(3)).Children(func() {
-		for _, th := range threads {
-			app.threadCard(ctx, th)
+	part(app, read, func(ids []string) {
+		if len(ids) == 0 {
+			return
 		}
+		ui.Column().Style(style.Gap(space(1.5)), style.Padding(space(2), space(3))).Children(func() {
+			for _, id := range ids {
+				app.threadCard(id)
+			}
+		})
 	})
 }
 
@@ -327,79 +327,133 @@ func (app *app) lineThread(file string, lines editor.DiffLineRange) {
 	})
 }
 
-func (app *app) diffBody(ctx *ui.Context, diff *fileDiff, fit bool) {
-	theme := ctx.Theme()
-	switch {
-	case diff.loading:
-		activityLine(ctx, "Loading…").Padding(theme.Space(4))
-		return
-	case diff.err != "":
-		ui.Text(ctx, diff.err).Padding(theme.Space(4)).TextColor(theme.TextMuted)
-		return
-	case diff.state == nil:
-		return
+// bodyModel is what the body of a file shows: its diff in a layout, or why
+// there is none.
+type bodyModel struct {
+	loading bool
+	err     string
+	state   *editor.DiffState
+	unified bool
+}
+
+func (app *app) diffBody(diff *fileDiff, fit bool) {
+	read := func() bodyModel { return bodyModel{diff.loading, diff.err, diff.state, app.cfg.Unified} }
+	ui.DynamicOn(live(app, read), func(body bodyModel) {
+		switch {
+		case body.loading:
+			activityLine("Loading…").Style(style.Padding(space(4)))
+		case body.err != "":
+			ui.Text(body.err).Style(style.Padding(space(4)), style.TextColor(style.Palette.TextMuted))
+		case body.state != nil:
+			app.diffView(diff, body.unified, fit)
+		}
+	})
+}
+
+func (app *app) diffView(diff *fileDiff, unified, fit bool) {
+	state, file := diff.state, diff.change.Path
+	state.FitContent, state.ScrollPastEnd = fit, !fit
+	state.Layout = editor.DiffSplit
+	if unified {
+		state.Layout = editor.DiffUnified
 	}
-	diffState := diff.state
-	diffState.FitContent = fit
-	diffState.Layout = editor.DiffSplit
-	if app.cfg.Unified {
-		diffState.Layout = editor.DiffUnified
-	}
-	file := diff.change.Path
-	diffState.OnGutterButton = func(r editor.DiffLineRange) {
-		if sel, ok := diffState.SelectedLines(); ok && sel.Side == r.Side && sel.Start <= r.Start && r.Start <= sel.End {
+	state.SplitPercent = app.cfg.DiffSplit
+	state.OnGutterButton = func(r editor.DiffLineRange) {
+		if sel, ok := state.SelectedLines(); ok && sel.Side == r.Side && sel.Start <= r.Start && r.Start <= sel.End {
 			r = sel
 		}
 		app.lineThread(file, r)
-		diffState.SetSelectedLines(editor.DiffLineRange{}, false)
+		state.SetSelectedLines(editor.DiffLineRange{}, false)
+		app.changed()
 	}
-	diffState.Annotations = diffState.Annotations[:0]
+	state.OnLineSelection = func(editor.DiffLineRange) { app.changed() }
+	state.RenderAnnotation = func(an editor.DiffAnnotation) {
+		ui.Column().Style(style.Padding(space(1), space(3))).Children(func() { app.threadCard(an.Key.(string)) })
+	}
+	state.Theme, state.Annotations = app.codeColors, app.annotations(file)
+	view := editor.DiffView(state).Style(style.Width(style.Fill)).ObserveInput(func(ev ui.InputEvent) {
+		if ev.Kind == ui.InputPointerUp || ev.Kind == ui.InputKeyUp {
+			app.keepSplit(state.SplitPercent)
+		}
+	})
+	ui.Watch(live(app, func() *editor.Theme { return app.codeColors }), func(colors, _ *editor.Theme) {
+		state.Theme = colors
+		state.Refresh()
+	})
+	ui.Watch(live(app, func() string { return fmt.Sprint(app.annotations(file)) }), func(_, _ string) {
+		state.Annotations = app.annotations(file)
+		state.Refresh()
+	})
+	if fit {
+		return
+	}
+	view.Style(style.Grow(1), style.MinHeight(0))
+	app.takePageFocus(state.Focus)
+	ui.Watch(live(app, func() *reveal { return app.reveal }), func(request, _ *reveal) {
+		if request != nil && request.file == file {
+			app.reveal = nil
+			state.GoToHunk(request.hunk)
+		}
+	})
+}
+
+// annotations are the cards of the threads on lines of the file.
+func (app *app) annotations(file string) []editor.DiffAnnotation {
+	var out []editor.DiffAnnotation
 	for _, th := range app.rev.ThreadsOn(file) {
 		if th.Anchor.Kind != review.AnchorLines || (len(th.Messages) == 0 && th.ID != app.threadID()) {
 			continue
 		}
-		diffState.Annotations = append(diffState.Annotations, editor.DiffAnnotation{
+		out = append(out, editor.DiffAnnotation{
 			Side: diffSide(th.Anchor.Side), Line: th.Anchor.End - 1, Height: threadCardHeight + 8, Key: th.ID,
 		})
 	}
-	diffState.RenderAnnotation = func(c *ui.Context, an editor.DiffAnnotation) {
-		th := app.rev.Thread(an.Key.(string))
-		if th == nil {
-			return
+	return out
+}
+
+// keepSplit saves where the reader moved the divider of a split diff, for
+// every diff.
+func (app *app) keepSplit(percent float32) {
+	if percent == app.cfg.DiffSplit {
+		return
+	}
+	app.cfg.DiffSplit = percent
+	app.saveConfig()
+	for _, diff := range app.diffs {
+		if diff.state != nil && diff.state.SplitPercent != percent {
+			diff.state.SplitPercent = percent
+			diff.state.Refresh()
 		}
-		ui.Column(c).Padding(theme.Space(1), theme.Space(3)).Children(func() { app.threadCard(c, th) })
 	}
-	diffState.Theme = app.codeColors
-	view := editor.DiffView(ctx, diffState).FillWidth()
-	if !fit {
-		app.takeFocus(view, "page")
-	}
-	if !fit {
-		view.Grow(1)
-	}
+}
+
+// cardModel is what the card of a thread shows.
+type cardModel struct {
+	text, meta string
+	open       bool
 }
 
 // threadCard is a thread in short, where it is anchored: a click opens it
 // in the panel.
-func (app *app) threadCard(ctx *ui.Context, th *review.Thread) {
-	theme := ctx.Theme()
-	card := linkRow(ctx.Key("card-"+th.ID)).Height(threadCardHeight).Padding(theme.Space(1.5), theme.Space(2.5)).Gap(theme.Space(2.5)).AlignItems(ui.Center)
-	switch {
-	case th.ID == app.threadID():
-		card.Border(2, theme.Accent).Background(theme.Background)
-	case !card.Hovered():
-		card.Background(theme.Background)
+func (app *app) threadCard(id string) {
+	read := func() cardModel {
+		th := app.rev.Thread(id)
+		if th == nil {
+			return cardModel{}
+		}
+		return cardModel{excerpt(cmp.Or(firstMessage(th), "New comment"), 160), app.threadMeta(th), id == app.threadID()}
 	}
-	card.Children(func() {
-		ui.Column(ctx).Grow(1).Shrink(1).Gap(theme.Space(0.5)).Children(func() {
-			ui.Text(ctx, excerpt(cmp.Or(firstMessage(th), "New comment"), 160)).MaxLines(1)
-			smallCaption(ctx, app.threadMeta(th)).SingleLine()
+	open := live(app, func() bool { return read().open })
+	linkRow().Style(
+		style.Height(threadCardHeight), style.Padding(space(1.5), space(2.5)), style.Gap(space(2.5)), style.Align(style.Center),
+		style.Background(style.Palette.Background), style.When(open, style.BorderWidth(2), style.BorderColor(style.Palette.Accent)),
+	).OnClick(app.do(func() { app.openThread(id) })).Children(func() {
+		ui.Column().Style(style.Grow(1), style.Shrink(1), style.Gap(space(0.5))).Children(func() {
+			ui.Text(live(app, func() string { return read().text })).Style(style.MaxLines(1))
+			smallCaption(live(app, func() string { return read().meta })).Style(style.SingleLine(true))
 		})
-		targetMark(ctx, app.state(th.ID))
+		app.targetMark(id)
 	})
-	if card.Clicked() {
-		app.openThread(th.ID)
-	}
 }
 
 // firstMessage is the text that starts the thread, or "" before it has

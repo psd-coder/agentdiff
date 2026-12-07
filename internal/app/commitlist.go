@@ -24,11 +24,6 @@ type commitList struct {
 	reading bool
 	// pageAt is the last row in view when the page being read started.
 	pageAt int
-	// skip is set when a new list lands: the next build still reports
-	// the rows in view of the old list.
-	skip bool
-	// top is set when a list for a new key lands, until the next build.
-	top bool
 	// newest is set while the list should open its newest commit once it
 	// lands.
 	newest bool
@@ -60,8 +55,7 @@ func (list *commitList) listed(gen int, log gitx.CommitLog, rows []gitx.Commit, 
 		rows, total = nil, 0
 	}
 	list.rows, list.total, list.log, list.err = rows, total, log, errText(err)
-	list.reading, list.skip, list.top = false, true, list.readKey != list.key
-	list.key = list.readKey
+	list.reading, list.key = false, list.readKey
 	if !list.newest || len(rows) == 0 {
 		return ""
 	}
@@ -69,21 +63,10 @@ func (list *commitList) listed(gen int, log gitx.CommitLog, rows []gitx.Commit, 
 	return rows[0].SHA
 }
 
-// scrollTop reports whether the view scrolls the list to the top before
-// it builds it.
-func (list *commitList) scrollTop() bool { return list.top }
-
-// built is what the view reports after each build: last is the last
-// commit row in view, or -1. It returns whether to read the next page.
-func (list *commitList) built(last int) bool {
-	list.top = false
-	if list.skip {
-		list.skip = false
-		return false
-	}
-	count := len(list.rows)
-	return !list.reading && last >= 0 && count < list.total && last >= count-commitsAhead &&
-		(list.err == "" || last != list.failedAt)
+// more reports whether to read the next page, as the user scrolls near
+// the end of the rows. last is the last commit row in view.
+func (list *commitList) more(last int) bool {
+	return !list.reading && len(list.rows) < list.total && (list.err == "" || last != list.failedAt)
 }
 
 // readPage starts a read of the page after the rows, unless a read runs.

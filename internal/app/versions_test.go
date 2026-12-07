@@ -72,6 +72,7 @@ func TestRegenerateKeepsTheEarlierVersion(t *testing.T) {
 		t.Errorf("Go deeper on v1 resumes %q (fork %v), want a fork of v1", req.ResumeID, req.Fork)
 	}
 	app.nav.goTo(page{kindOverview, first.ID})
+	app.changed()
 	tt.Frame()
 	// The sidebar item comes before the title of the page.
 	if err := tt.Click("Overview"); err != nil {
@@ -110,7 +111,7 @@ func TestDeleteVersion(t *testing.T) {
 	if !ok || target != first.ID {
 		t.Fatalf("Delete Overview Version acts on %q (%v)", target, ok)
 	}
-	app.cmd("delete-overview-version").run(nil, target)
+	app.runOn("delete-overview-version", target)
 	confirmed()
 	if app.rev.OverviewOf(first.ID) != nil || app.rev.Walk(deeper.ID) != nil || app.rev.Walk(under.ID) != nil {
 		t.Errorf("v1 or its walks stayed: earlier %v, walks %+v", app.rev.Previous, app.rev.Walks)
@@ -279,6 +280,7 @@ func TestOverviewLogShowsTheRunsOfTheVersion(t *testing.T) {
 	}
 
 	app.nav.goTo(overview)
+	app.changed()
 	tt.Frame()
 	if err := tt.Click("More"); err != nil {
 		t.Fatal(err)

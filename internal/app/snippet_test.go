@@ -67,40 +67,30 @@ func TestSnippetOfAnUnknownLanguageIsPlain(t *testing.T) {
 	}
 }
 
-func TestCodeSpans(t *testing.T) {
-	colors := &editor.Theme{}
-	colors.Tokens[editor.TokenText] = editor.TokenStyle{Color: ui.Hex("#111111")}
-	colors.Tokens[editor.TokenKeyword] = editor.TokenStyle{Color: ui.Hex("#ff0000"), Bold: true}
-	colors.Tokens[editor.TokenComment] = editor.TokenStyle{Color: ui.Hex("#00ff00"), Italic: true}
-
-	t.Run("colors each token and the text after the last one", func(t *testing.T) {
-		got := codeSpans("var\tx // c", []editor.Token{{End: 3, Kind: editor.TokenKeyword}, {End: 4, Kind: editor.TokenText}, {End: 6, Kind: editor.TokenText}}, colors)
-		want := []ui.Span{
-			{Text: "var", Color: ui.Hex("#ff0000"), Weight: 700},
-			{Text: "    ", Color: ui.Hex("#111111")},
-			{Text: "x ", Color: ui.Hex("#111111")},
-			{Text: "// c", Color: ui.Hex("#111111")},
-		}
-		assertSpans(t, got, want)
-	})
-	t.Run("cuts a token at the end of the line", func(t *testing.T) {
-		got := codeSpans("/* a", []editor.Token{{End: 99, Kind: editor.TokenComment}}, colors)
-		assertSpans(t, got, []ui.Span{{Text: "/* a", Color: ui.Hex("#00ff00"), Italic: true}})
-	})
-	t.Run("keeps one span for an empty line", func(t *testing.T) {
-		assertSpans(t, codeSpans("", nil, colors), []ui.Span{{Text: "", Color: ui.Hex("#111111")}})
-	})
-}
-
-func assertSpans(t *testing.T, got, want []ui.Span) {
-	t.Helper()
-	if len(got) != len(want) {
-		t.Fatalf("spans %+v, want %+v", got, want)
+func TestCodeRuns(t *testing.T) {
+	tests := []struct {
+		name   string
+		line   string
+		tokens []editor.Token
+		want   []codeRun
+	}{
+		{
+			"splits at each token, and leaves the text after the last one plain", "var\tx // c",
+			[]editor.Token{{End: 3, Kind: editor.TokenKeyword}, {End: 4, Kind: editor.TokenText}, {End: 6, Kind: editor.TokenComment}},
+			[]codeRun{{"var", editor.TokenKeyword}, {"    ", editor.TokenText}, {"x ", editor.TokenComment}, {"// c", editor.TokenText}},
+		},
+		{
+			"cuts a token at the end of the line", "/* a",
+			[]editor.Token{{End: 99, Kind: editor.TokenComment}}, []codeRun{{"/* a", editor.TokenComment}},
+		},
+		{"keeps one run for an empty line", "", nil, []codeRun{{"", editor.TokenText}}},
 	}
-	for i := range want {
-		if got[i] != want[i] {
-			t.Errorf("span %d: %+v, want %+v", i, got[i], want[i])
-		}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := codeRuns(tc.line, tc.tokens); !slices.Equal(got, tc.want) {
+				t.Errorf("runs %+v, want %+v", got, tc.want)
+			}
+		})
 	}
 }
 
@@ -116,9 +106,10 @@ func TestSnippetCopiesItsCodeWithoutLineNumbers(t *testing.T) {
 	if !ok || !ok2 {
 		t.Fatalf("snippet lines not shown: %q", tt.Texts())
 	}
-	tt.Press(first.X+1, first.Y+first.H/2)
-	tt.Move(second.X+second.W-1, second.Y+second.H/2)
-	tt.Release(second.X+second.W-1, second.Y+second.H/2)
+	tt.Press(ui.Point{X: first.X + 1, Y: first.Y + first.H/2}, 0)
+	end := ui.Point{X: second.X + second.W - 1, Y: second.Y + second.H/2}
+	tt.MoveTo(end)
+	tt.Release(end)
 	tt.Key(ui.Cmd, ui.KeyC)
 	if got, want := tt.Clipboard(), "func Get(key string) string {\n    return strings.ToLower(key)"; got != want {
 		t.Errorf("copied %q, want %q", got, want)

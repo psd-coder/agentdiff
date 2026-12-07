@@ -4,50 +4,52 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
-	"github.com/egoist/mygo/ui/markdown"
 
-	"github.com/psd-coder/agentdiff/internal/continuity"
 	"github.com/psd-coder/agentdiff/internal/review"
 )
 
 // archivedPage shows an archived review as it was written, read-only:
 // its walkthroughs with the code they saved, its questions and comments.
-func (app *app) archivedPage(ctx *ui.Context, id string) {
-	theme := ctx.Theme()
+func (app *app) archivedPage(id string) {
 	earlier := app.reviews.Find(id)
 	if earlier == nil {
-		emptyState(ctx, "Earlier review not found", "It was restored, moved or deleted.")
+		emptyState("Earlier review not found", "It was restored, moved or deleted.")
 		return
 	}
 	rev, ov := earlier.Rev, earlier.Rev.Overview
-	app.pageScroll(ctx, page{kindArchived, id}).Grow(1).FillWidth().Children(func() {
-		pageColumn(ctx).Gap(theme.Space(4)).Children(func() {
-			ui.Row(ctx).Gap(theme.Space(3)).AlignItems(ui.Center).Children(func() {
-				pageTitle(ctx, "Earlier review")
-				ui.Spacer(ctx)
-				app.cmdPrimaryButton(ctx, "open-archived-commit", id, "Open commit")
-				app.cmdPrimaryButton(ctx, "move-archived", id, "Move review to the commit")
-				app.cmdButton(ctx, "restore-archived", id, "Restore")
-				app.cmdButton(ctx, "delete-archived", id, "Delete")
+	app.pageScroll(page{kindArchived, id}).Style(style.Grow(1), style.Width(style.Fill)).Children(func() {
+		pageColumn().Style(style.Gap(space(4))).Children(func() {
+			ui.Row().Style(style.Gap(space(3)), style.Align(style.Center)).Children(func() {
+				pageTitle("Earlier review")
+				ui.Spacer()
+				app.cmdPrimaryButton("open-archived-commit", id, "Open commit")
+				app.cmdPrimaryButton("move-archived", id, "Move review to the commit")
+				app.cmdButton("restore-archived", id, "Restore")
+				app.cmdButton("delete-archived", id, "Delete")
 			})
-			caption(ctx, overviewBy(ov))
-			caption(ctx, app.earlierStatus(earlier))
+			caption(overviewBy(ov))
+			caption(live(app, func() string { return app.earlierStatus(id) }))
 			seen := map[string]bool{}
 			switch {
 			case ov.Walk != nil:
-				app.savedWalkthrough(ctx, rev, ov.ID, true, ov.Walk, seen)
+				app.savedWalkthrough(rev, ov.ID, true, ov.Walk, seen)
 			case ov.Markdown != "":
-				markdown.View(ctx, ov.Markdown, &app.md)
+				app.markdown(ov.Markdown)
 			}
-			app.savedGroups(ctx, ov.Groups)
-			app.savedThreads(ctx, rev.Threads)
+			app.savedGroups(ov.Groups)
+			app.savedThreads(rev.Threads)
 		})
 	})
 }
 
 // earlierStatus says where the changes of an archived review are now.
-func (app *app) earlierStatus(earlier *continuity.Earlier) string {
+func (app *app) earlierStatus(id string) string {
+	earlier := app.reviews.Find(id)
+	if earlier == nil {
+		return ""
+	}
 	text := "It was written for uncommitted changes that are no longer in the working tree. It comes back by itself when those changes do."
 	switch {
 	case earlier.MovedTo != "":
@@ -65,42 +67,41 @@ func (app *app) earlierStatus(earlier *continuity.Earlier) string {
 // nested, the walks under its steps show inside them. parent is the walk
 // or the overview version it belongs to. seen keeps a walk from showing
 // twice.
-func (app *app) savedWalkthrough(ctx *ui.Context, rev *review.Review, parent string, nested bool, walkthrough *review.Walkthrough, seen map[string]bool) {
-	theme := ctx.Theme()
+func (app *app) savedWalkthrough(rev *review.Review, parent string, nested bool, walkthrough *review.Walkthrough, seen map[string]bool) {
 	if walkthrough.Summary != "" {
-		leadText(ctx, walkthrough.Summary).Selectable()
+		leadText(walkthrough.Summary).Selectable()
 	}
 	for i, s := range walkthrough.Steps {
-		card(ctx.Key(fmt.Sprintf("step-%s-%d", parent, i))).Gap(theme.Space(2.5)).Children(func() {
-			cardTitle(ctx, fmt.Sprintf("%d. %s", i+1, s.Title))
+		card().Style(style.Gap(space(2.5))).Children(func() {
+			cardTitle(fmt.Sprintf("%d. %s", i+1, s.Title))
 			if s.Text != "" {
-				markdown.View(ctx, s.Text, &app.md)
+				app.markdown(s.Text)
 			}
-			for ri, r := range s.Refs {
-				app.snippetView(ctx.Key(fmt.Sprintf("ref-%d", ri)), r, savedSnippet(r), nil)
+			for _, r := range s.Refs {
+				app.snippetView(r, savedSnippet(r), nil)
 			}
 			if !nested {
 				return
 			}
 			for _, sub := range rev.WalksOn(parent, s.ID) {
-				app.savedWalk(ctx, rev, sub, seen)
+				app.savedWalk(rev, sub, seen)
 			}
 		})
 	}
-	for si, sec := range walkthrough.Sections {
+	for _, sec := range walkthrough.Sections {
 		if sec.Title != "" {
-			sectionHeading(ctx.Key(fmt.Sprintf("part-%s-%d", parent, si)), sec.Title)
+			sectionHeading(sec.Title)
 		}
-		for i, it := range sec.Items {
-			outlineCard(ctx.Key(fmt.Sprintf("part-%s-%d-%d", parent, si, i))).Gap(theme.Space(1.5)).Children(func() {
+		for _, it := range sec.Items {
+			outlineCard().Style(style.Gap(space(1.5))).Children(func() {
 				if it.Title != "" {
-					ui.Text(ctx, it.Title).Bold()
+					ui.Text(it.Title).Style(style.FontWeight(style.Bold))
 				}
 				if it.Text != "" {
-					markdown.View(ctx, it.Text, &app.md)
+					app.markdown(it.Text)
 				}
-				for ri, r := range it.Refs {
-					app.snippetView(ctx.Key(fmt.Sprintf("ref-%d", ri)), r, savedSnippet(r), nil)
+				for _, r := range it.Refs {
+					app.snippetView(r, savedSnippet(r), nil)
 				}
 			})
 		}
@@ -109,62 +110,59 @@ func (app *app) savedWalkthrough(ctx *ui.Context, rev *review.Review, parent str
 		return
 	}
 	for _, q := range rev.WalksOn(parent, "") {
-		app.savedWalk(ctx, rev, q, seen)
+		app.savedWalk(rev, q, seen)
 	}
 }
 
 // savedWalk shows a deeper walkthrough, or a question with its answers,
 // inside the step or the page it belongs to.
-func (app *app) savedWalk(ctx *ui.Context, rev *review.Review, walk *review.Walk, seen map[string]bool) {
+func (app *app) savedWalk(rev *review.Review, walk *review.Walk, seen map[string]bool) {
 	if seen[walk.ID] {
 		return
 	}
 	seen[walk.ID] = true
-	theme := ctx.Theme()
-	ui.Column(ctx.Key("walk-"+walk.ID)).Gap(theme.Space(2.5)).Padding(0, 0, 0, theme.Space(4)).BorderWidth(0, 0, 0, 2).BorderColor(theme.Border).Children(func() {
+	ui.Column().Key("walk-"+walk.ID).Style(style.Gap(space(2.5)), style.Padding(0, 0, 0, space(4)), style.BorderColor(style.Palette.Border), style.BorderWidth(0, 0, 0, 2)).Children(func() {
 		if walk.Question == "" {
-			ui.Text(ctx, "Deeper: "+rev.WalkTitle(walk)).Bold().TextColor(theme.TextMuted)
+			ui.Text("Deeper: "+rev.WalkTitle(walk)).Style(style.FontWeight(style.Bold), style.TextColor(style.Palette.TextMuted))
 		}
 		for i, turn := range walk.Turns() {
-			ui.Column(ctx.Key(fmt.Sprintf("turn-%d", i))).Gap(theme.Space(2.5)).Children(func() {
+			ui.Column().Key(fmt.Sprintf("turn-%d", i)).Style(style.Gap(space(2.5))).Children(func() {
 				if turn.Question != "" {
-					ui.Text(ctx, "Question: "+turn.Question).Bold().Selectable()
+					ui.Text("Question: " + turn.Question).Style(style.FontWeight(style.Bold)).Selectable()
 				}
 				switch {
 				case turn.Content != nil:
 					// Walks go deeper from the first answer only.
-					app.savedWalkthrough(ctx, rev, walk.ID, i == 0, turn.Content, seen)
+					app.savedWalkthrough(rev, walk.ID, i == 0, turn.Content, seen)
 				case turn.Markdown != "":
-					markdown.View(ctx, turn.Markdown, &app.md)
+					app.markdown(turn.Markdown)
 				case turn.Err != "":
-					errorText(ctx, turn.Err)
+					errorText(turn.Err)
 				}
 			})
 		}
 	})
 }
 
-func (app *app) savedGroups(ctx *ui.Context, groups []review.Group) {
-	theme := ctx.Theme()
+func (app *app) savedGroups(groups []review.Group) {
 	if len(groups) == 0 {
 		return
 	}
-	sectionHeading(ctx, "Review order")
+	sectionHeading("Review order")
 	for gi, g := range groups {
-		outlineCard(ctx.Key(fmt.Sprintf("group-%d", gi))).Gap(theme.Space(1.5)).Children(func() {
-			ui.Text(ctx, fmt.Sprintf("%d. %s", gi+1, g.Title)).Bold()
+		outlineCard().Style(style.Gap(space(1.5))).Children(func() {
+			ui.Textf("%d. %s", gi+1, g.Title).Style(style.FontWeight(style.Bold))
 			if g.Summary != "" {
-				ui.Text(ctx, g.Summary).TextColor(theme.TextMuted)
+				ui.Text(g.Summary).Style(style.TextColor(style.Palette.TextMuted))
 			}
 			for _, f := range g.Files {
-				codeText(ctx.Key(f), f).Selectable()
+				codeText(f).Selectable()
 			}
 		})
 	}
 }
 
-func (app *app) savedThreads(ctx *ui.Context, threads []*review.Thread) {
-	theme := ctx.Theme()
+func (app *app) savedThreads(threads []*review.Thread) {
 	var shown []*review.Thread
 	for _, th := range threads {
 		if len(th.Messages) > 0 {
@@ -174,22 +172,22 @@ func (app *app) savedThreads(ctx *ui.Context, threads []*review.Thread) {
 	if len(shown) == 0 {
 		return
 	}
-	sectionHeading(ctx, "Comments")
+	sectionHeading("Comments")
 	for _, th := range shown {
-		outlineCard(ctx.Key("thread-" + th.ID)).Gap(theme.Space(2)).Children(func() {
-			anchorLabel(ctx, th.Anchor.Label())
+		outlineCard().Style(style.Gap(space(2))).Children(func() {
+			anchorLabel(th.Anchor.Label())
 			if th.Anchor.Quote != "" && th.Anchor.Kind != review.AnchorSection {
-				codeQuote(ctx, strings.ReplaceAll(strings.TrimRight(th.Anchor.Quote, "\n"), "\t", "    ")).FontSize(fontSmall)
+				codeQuote(strings.ReplaceAll(strings.TrimRight(th.Anchor.Quote, "\n"), "\t", "    ")).Style(style.FontSize(fontSmall))
 			}
 			for i, m := range th.Messages {
-				ui.Column(ctx.Key(i)).Gap(theme.Space(1)).Children(func() {
+				ui.Column().Key(i).Style(style.Gap(space(1))).Children(func() {
 					if m.Role == review.RoleUser {
-						messageHeader(ctx, "You", m.Time)
-						bubble(ctx, m.Text)
+						messageHeader("You", m.Time)
+						bubble(m.Text)
 						return
 					}
-					messageHeader(ctx, th.Agent.Name(), m.Time)
-					markdown.View(ctx, m.Text, &app.md)
+					messageHeader(th.Agent.Name(), m.Time)
+					app.markdown(m.Text)
 				})
 			}
 		})

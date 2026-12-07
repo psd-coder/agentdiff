@@ -1,6 +1,11 @@
 package app
 
-import "github.com/egoist/mygo/ui"
+import (
+	"slices"
+
+	"github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+)
 
 // The insets of a picker row line its icon and text up with those of
 // the search field above the list, which has an iconMenu magnifier.
@@ -9,131 +14,76 @@ const (
 	menuGap   = 7
 )
 
-// pickList is a list in a dropdown that works as the options of a
-// combobox do: Up and Down move a highlight while the keyboard focus stays
-// on the search field, or on the list without one, Enter chooses the row
-// it is on, and the pointer moves it as it moves over the rows.
-type pickList struct {
-	hi      int
-	reveal  bool
-	pointer [2]float32
-	follow  bool
+// pickPage is how many rows Page Up and Page Down move the highlight.
+const pickPage = 10
+
+// pickList is a list in a dropdown. Up and Down move its highlight, which
+// the pointer moves too as it moves over the rows, and a click on a row
+// chooses it. make makes the content of a row.
+func pickList[Row any](rows func() []Row, key func(Row) string, highlight *ui.Signal[string], choose func(Row), make func(Row, ui.ListRow)) *ui.ListElement[Row, string] {
+	list := ui.List(rows, key, func(item Row, row ui.ListRow) {
+		row.Element().OnClick(func() { choose(item) }).OnPointerMove(func(float32, float32) { highlight.Set(key(item)) })
+		make(item, row)
+	}).Select(highlight).SelectionColor(style.Palette.Surface).RowStyle(style.Of(style.Direction(style.Horizontal), style.Align(style.Center), style.Radius(radiusControl)))
+	index := ui.Untrack(func() int {
+		return slices.IndexFunc(rows(), func(row Row) bool { return key(row) == highlight.Peek() })
+	})
+	list.ScrollTo(max(index, 0), 0)
+	return list
 }
 
-// pickRow adds a row to a pickList: body, and actions after it that show
-// while the highlight is on the row. A click on the row chooses it.
-type pickRow func(ctx *ui.Context, body func(), actions func()) ui.Element
+// pickBody holds the main content of a row of a pickList.
+func pickBody(fn func()) {
+	ui.Row().Style(style.Grow(1), style.Shrink(1), style.Gap(menuGap), style.Padding(space(1.5), menuInset), style.Align(style.Center)).Children(fn)
+}
 
-// open puts the highlight on row i, as the list opens or its filter
-// changes.
-func (pickList *pickList) open(row int) { pickList.hi, pickList.reveal = max(row, 0), true }
-
-// key moves the highlight among n rows and reports whether it took k.
-func (pickList *pickList) key(key ui.Key, rowCount int) bool {
-	hi := pickList.hi
-	switch key {
+// moveHighlight moves the highlight of a pickList whose search field has
+// the focus, among keys, and reports whether it took the key pressed.
+func moveHighlight[Row any](list *ui.ListElement[Row, string], keys []string, highlight *ui.Signal[string], pressed ui.Key) bool {
+	index := slices.Index(keys, highlight.Peek())
+	switch pressed {
 	case ui.KeyDown:
-		hi++
+		index++
 	case ui.KeyUp:
-		hi--
+		index--
 	case ui.KeyPageDown:
-		hi += 10
+		index += pickPage
 	case ui.KeyPageUp:
-		hi -= 10
+		index -= pickPage
 	default:
 		return false
 	}
-	pickList.hi, pickList.reveal = max(0, min(hi, rowCount-1)), true
+	if len(keys) > 0 {
+		index = max(0, min(index, len(keys)-1))
+		highlight.Set(keys[index])
+		list.ScrollTo(index, 0)
+	}
 	return true
-}
-
-// list builds the rows that fn adds with addRow, under label for assistive
-// technology. It returns the list and its rows, which last for this
-// build pass only.
-func (pickList *pickList) list(ctx *ui.Context, label string, fn func(addRow pickRow)) (ui.Element, []ui.Element) {
-	theme := ctx.Theme()
-	var rows, bars []ui.Element
-	list := ui.Column(ctx).Gap(theme.Space(0.5)).Role(ui.RoleList).Label(label).KeepFocus()
-	// In window coordinates, so that the list scrolling under a resting
-	// pointer does not count as the pointer moving.
-	pointerX, pointerY, over := list.PointerPosition()
-	wx, wy := list.LocalToWindow(pointerX, pointerY)
-	pt := [2]float32{wx, wy}
-	pickList.follow = over && pt != pickList.pointer
-	if over {
-		pickList.pointer = pt
-	}
-	addRow := func(c *ui.Context, body func(), actions func()) ui.Element {
-		theme := c.Theme()
-		row := ui.Row(c).AlignItems(ui.Center).Radius(theme.Radius).Role(ui.RoleListItem)
-		if pickList.follow && row.Hovered() {
-			pickList.hi = len(rows)
-		}
-		var bar ui.Element
-		row.Children(func() {
-			ui.Row(c).Grow(1).Shrink(1).Gap(menuGap).Padding(theme.Space(1.5), menuInset).AlignItems(ui.Center).Children(body)
-			if actions != nil {
-				bar = ui.Row(c).Gap(theme.Space(0.5)).PaddingEnd(theme.Space(1)).Children(actions)
-			}
-		})
-		rows, bars = append(rows, row), append(bars, bar)
-		return row
-	}
-	list.Children(func() { fn(addRow) })
-	pickList.hi = max(0, min(pickList.hi, len(rows)-1))
-	for i, row := range rows {
-		on := i == pickList.hi
-		row.Checked(on)
-		if on {
-			row.Background(theme.Surface)
-			if pickList.reveal {
-				row.ScrollIntoView()
-			}
-		}
-		if bar := bars[i]; !on && bar != (ui.Element{}) {
-			bar.Invisible()
-		}
-	}
-	pickList.reveal = false
-	return list, rows
-}
-
-// activate tells assistive technology that the row of rows the highlight
-// is on is the focused one, while the focus stays in target.
-func (pickList *pickList) activate(target ui.Element, rows []ui.Element) {
-	if pickList.hi < len(rows) {
-		target.ActiveDescendant(rows[pickList.hi])
-	}
 }
 
 // searchField is the field filtering a pickList, which takes the keys
 // onKey does not.
-func searchField(ctx *ui.Context, query *string, label string, onKey func(key ui.TextKey) bool) ui.Element {
-	theme := ctx.Theme()
-	var in ui.Element
-	field := ui.Row(ctx).AlignItems(ui.Center).Gap(menuGap).Padding(theme.Space(1.5), menuInset-1).Radius(theme.Radius).Background(theme.Surface).Border(1, theme.Border).Cursor(ui.CursorText)
-	field.Children(func() {
-		ui.Icon(ctx, searchIcon).FontSize(iconMenu).TextColor(theme.TextMuted)
-		in = ui.TextInputBase(ctx, query).Grow(1).Placeholder(label).Label(label).AutoFocus().OnTextKey(onKey)
-	})
-	if in.Focused() {
-		field.BorderColor(theme.Accent)
-	}
-	if field.Clicked() {
-		in.Focus()
-	}
+func searchField(query *ui.Signal[string], label string, onKey func(key ui.TextKey) bool) *ui.TextInputElement {
+	var in *ui.TextInputElement
+	ui.Row().Style(
+		style.Align(style.Center), style.Gap(menuGap), style.Padding(space(1.5), menuInset-1), style.Radius(radiusControl), style.Background(style.Palette.Surface),
+		style.BorderWidth(1), style.BorderColor(style.Palette.Border), style.FocusWithin(style.BorderColor(style.Palette.Accent)), style.Cursor(style.CursorText),
+	).Children(func() {
+		ui.Icon(searchIcon).Style(style.FontSize(iconMenu), style.TextColor(style.Palette.TextMuted))
+		in = ui.TextInputBase(query).Placeholder(label).OnTextKey(onKey)
+		in.Style(style.Grow(1)).Label(label).AutoFocus()
+	}).OnClick(func() { in.Focus() })
 	return in
 }
 
 // pickerButton is the face of a button that opens a list below it.
-func pickerButton(ctx *ui.Context, svg *ui.SVG, label, detail string, open bool) ui.Element {
-	theme := ctx.Theme()
-	return ui.Button(ctx, "").Role(ui.RolePopUpButton).Expanded(open).Children(func() {
-		ui.Icon(ctx, svg).TextColor(theme.TextMuted)
-		ui.Text(ctx, label).Bold().SingleLine()
-		if detail != "" {
-			ui.Text(ctx, detail).TextColor(theme.TextMuted).SingleLine()
-		}
-		ui.Icon(ctx, chevronIcon).FontSize(iconSmall).TextColor(theme.TextMuted)
-	})
+func pickerButton(svg *ui.SVG, label, detail func() string, open *ui.Signal[bool]) ui.Element {
+	return ui.Button("").Role(ui.RoleMenuButton).Children(func() {
+		ui.Icon(svg).Style(style.TextColor(style.Palette.TextMuted))
+		ui.Text(label).Style(style.FontWeight(style.Bold), style.SingleLine(true))
+		ui.Show(func() bool { return detail() != "" }, func() {
+			ui.Text(detail).Style(style.TextColor(style.Palette.TextMuted), style.SingleLine(true))
+		})
+		ui.Icon(chevronIcon).Style(style.FontSize(iconSmall), style.TextColor(style.Palette.TextMuted))
+	}).Expanded(open)
 }

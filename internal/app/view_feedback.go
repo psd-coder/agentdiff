@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/psd-coder/agentdiff/internal/review"
@@ -26,36 +27,44 @@ func agentPrompt(path string) string {
 	return fmt.Sprintf("Read the code review feedback in %s and address each item. If you disagree with an item, say why instead of changing the code.", path)
 }
 
-func (app *app) feedbackPage(ctx *ui.Context) {
-	theme := ctx.Theme()
-	text := app.feedback()
-	threadCount := len(review.ExportedThreads(app.rev, app.exportOptions()))
-	ui.Column(ctx).Fill().Children(func() {
-		ui.Column(ctx).Gap(theme.Space(2.5)).Padding(theme.Space(5), theme.Space(6)).BorderWidth(0, 0, 1, 0).BorderColor(theme.Border).Children(func() {
-			pageTitle(ctx, "Feedback for the coding agent")
-			ui.Text(ctx, fmt.Sprintf("%d threads go into the feedback. Exclude a thread in its panel. Give the text to your coding agent: paste it, or save it to a file and paste the prompt that points to it.", threadCount)).TextColor(theme.TextMuted)
-			ui.Row(ctx).Gap(theme.Space(4)).AlignItems(ui.Center).Children(func() {
-				ui.Checkbox(ctx, &app.exportAgent, "Include agent replies")
-				ui.Checkbox(ctx, &app.exportDone, "Include resolved threads")
+func (app *app) feedbackPage() {
+	option := func(label string, value func() *bool) {
+		checked := bound(app, func() bool { return *value() })
+		ui.Checkbox(checked, label).OnChange(app.do(func() { *value() = checked.Peek() }))
+	}
+	intro := func() string {
+		count := len(review.ExportedThreads(app.rev, app.exportOptions()))
+		return fmt.Sprintf("%d threads go into the feedback. Exclude a thread in its panel. Give the text to your coding agent: paste it, or save it to a file and paste the prompt that points to it.", count)
+	}
+	ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
+		ui.Column().Style(style.Gap(space(2.5)), style.Padding(space(5), space(6)), style.BorderColor(style.Palette.Border), style.BorderWidth(0, 0, 1, 0)).Children(func() {
+			pageTitle("Feedback for the coding agent")
+			ui.Text(live(app, intro)).Style(style.TextColor(style.Palette.TextMuted))
+			ui.Row().Style(style.Gap(space(4)), style.Align(style.Center)).Children(func() {
+				option("Include agent replies", func() *bool { return &app.exportAgent })
+				option("Include resolved threads", func() *bool { return &app.exportDone })
 			})
-			ui.Row(ctx).Gap(theme.Space(2)).Children(func() {
-				app.cmdPrimaryButton(ctx, "copy-feedback", "", "Copy feedback")
-				app.cmdButton(ctx, "save-feedback", "", "Save to file…")
-				app.cmdButton(ctx, "copy-agent-prompt", "", "Copy prompt for agent")
+			ui.Row().Style(style.Gap(space(2))).Children(func() {
+				app.cmdPrimaryButton("copy-feedback", "", "Copy feedback")
+				app.cmdButton("save-feedback", "", "Save to file…")
+				app.cmdButton("copy-agent-prompt", "", "Copy prompt for agent")
 			})
-			if app.savedPath != "" {
-				caption(ctx, "Saved to "+app.savedPath).Selectable()
-			}
+			part(app, func() string { return app.savedPath }, func(path string) {
+				if path != "" {
+					caption("Saved to " + path).Selectable()
+				}
+			})
 		})
-		app.pageScroll(ctx, page{kind: kindFeedback}).Grow(1).FillWidth().Children(func() {
-			codeText(ctx, text).Padding(theme.Space(4), theme.Space(6)).Selectable()
+		app.pageScroll(page{kind: kindFeedback}).Style(style.Grow(1), style.MinHeight(0), style.Width(style.Fill)).Children(func() {
+			codeText(live(app, app.feedback)).Style(style.Padding(space(4), space(6))).Selectable()
 		})
 	})
 }
 
 // saveFeedback saves into the git directory by default: the agent working
 // in the repository can read it, and it never shows up as a change.
-func (app *app) saveFeedback(services ui.Services) {
+func (app *app) saveFeedback() {
+	ctx := ui.Current()
 	text, repo, rev := app.feedback(), app.repo, app.rev
 	go func() {
 		def := filepath.Join(repo.Root, feedbackFile)
@@ -74,7 +83,7 @@ func (app *app) saveFeedback(services ui.Services) {
 			if app.rev == rev {
 				app.savedPath, app.handedOver = path, text
 			}
-			services.WriteClipboard(agentPrompt(path))
+			ctx.WriteClipboard(agentPrompt(path))
 		})
 	}()
 }

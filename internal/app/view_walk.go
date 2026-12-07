@@ -3,12 +3,13 @@ package app
 import (
 	"cmp"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
-	"github.com/egoist/mygo/ui/markdown"
 
 	"github.com/psd-coder/agentdiff/internal/agent"
 	"github.com/psd-coder/agentdiff/internal/review"
@@ -31,98 +32,108 @@ type reveal struct {
 
 // walkthrough shows a summary, its steps and its sections. parent is the
 // walk they belong to, empty for the overview.
-func (app *app) walkthrough(ctx *ui.Context, parent string, walkthrough *review.Walkthrough) {
-	theme := ctx.Theme()
+func (app *app) walkthrough(parent string, walkthrough *review.Walkthrough) {
 	if walkthrough.Summary != "" {
-		leadText(ctx, walkthrough.Summary).Selectable()
+		leadText(walkthrough.Summary).Selectable()
 	}
-	for i, s := range walkthrough.Steps {
-		app.stepCard(ctx.Key(fmt.Sprintf("step-%s-%d", parent, i)), parent, i, s)
+	for i, step := range walkthrough.Steps {
+		app.stepCard(parent, i, step)
 	}
-	for si, sec := range walkthrough.Sections {
+	for _, sec := range walkthrough.Sections {
 		if sec.Title != "" {
-			sectionHeading(ctx.Key(fmt.Sprintf("part-%s-%d", parent, si)), sec.Title)
+			sectionHeading(sec.Title)
 		}
 		for i, it := range sec.Items {
 			label := app.pathLabel(parent, sec.Title, cmp.Or(it.Title, fmt.Sprintf("Item %d", i+1)))
 			discuss := func(menu *ui.Menu) { app.discussItem(menu, label, it.Text) }
-			card := outlineCard(ctx.Key(fmt.Sprintf("part-%s-%d-%d", parent, si, i))).Gap(theme.Space(1.5))
+			card := outlineCard().Style(style.Gap(space(1.5)))
 			app.discussMenu(card, label, it.Text)
 			card.Children(func() {
-				ui.Row(ctx).Gap(theme.Space(2)).AlignItems(ui.Center).Children(func() {
-					ui.Text(ctx, it.Title).Bold().Grow(1)
-					app.sectionThreads(ctx, label, it.Text)
+				ui.Row().Style(style.Gap(space(2)), style.Align(style.Center)).Children(func() {
+					ui.Text(it.Title).Style(style.FontWeight(style.Bold), style.Grow(1))
+					app.sectionThreads(label, it.Text)
 				})
 				if it.Text != "" {
-					markdown.View(ctx, it.Text, &app.md)
+					app.markdown(it.Text)
 				}
-				for ri, r := range it.Refs {
-					app.refView(ctx.Key(fmt.Sprintf("ref-%d", ri)), r, discuss)
+				for _, r := range it.Refs {
+					app.refView(r, discuss)
 				}
 			})
 		}
 	}
 }
 
-func (app *app) stepCard(ctx *ui.Context, parent string, index int, step review.Step) {
-	theme := ctx.Theme()
-	card := card(ctx).Gap(theme.Space(2.5))
+// stepLinks are the walks into a step: the deeper walkthrough, "" for
+// none, and the questions asked about it.
+type stepLinks struct {
+	deeper string
+	asked  []string
+}
+
+func (app *app) stepLinks(parent, step string) stepLinks {
+	var links stepLinks
+	for _, w := range app.rev.WalksOn(parent, step) {
+		if w.Question == "" && links.deeper == "" {
+			links.deeper = w.ID
+		} else {
+			links.asked = append(links.asked, w.ID)
+		}
+	}
+	return links
+}
+
+func (app *app) stepCard(parent string, index int, step review.Step) {
+	card := card().Style(style.Gap(space(2.5)))
 	label := app.pathLabel(parent, step.Title)
 	app.discussMenu(card, label, step.Text)
 	discuss := func(menu *ui.Menu) { app.discussItem(menu, label, step.Text) }
 	card.Children(func() {
-		ui.Row(ctx).Gap(theme.Space(2)).AlignItems(ui.Center).Children(func() {
-			cardTitle(ctx, fmt.Sprintf("%d. %s", index+1, step.Title)).Grow(1)
-			app.sectionThreads(ctx, label, step.Text)
+		ui.Row().Style(style.Gap(space(2)), style.Align(style.Center)).Children(func() {
+			cardTitle(fmt.Sprintf("%d. %s", index+1, step.Title)).Style(style.Grow(1))
+			app.sectionThreads(label, step.Text)
 		})
 		if step.Text != "" {
-			markdown.View(ctx, step.Text, &app.md)
+			app.markdown(step.Text)
 		}
-		for ri, r := range step.Refs {
-			app.refView(ctx.Key(fmt.Sprintf("ref-%d", ri)), r, discuss)
+		for _, r := range step.Refs {
+			app.refView(r, discuss)
 		}
-		var deeper *review.Walk
-		var asked []*review.Walk
-		for _, w := range app.rev.WalksOn(parent, step.ID) {
-			if w.Question == "" && deeper == nil {
-				deeper = w
-			} else {
-				asked = append(asked, w)
-			}
-		}
-		ui.Row(ctx).Gap(theme.Space(2)).AlignItems(ui.Center).Children(func() {
-			if deeper != nil {
-				ui.Button(ctx, "Deeper ›").Tooltip("Open the deeper walkthrough of this step").OnClick(func() { app.nav.goTo(page{kindWalk, deeper.ID}) })
-				if app.busy(deeper.ID) {
-					ui.Spinner(ctx).Size(12, 12)
+		part(app, func() stepLinks { return app.stepLinks(parent, step.ID) }, func(links stepLinks) {
+			ui.Row().Style(style.Gap(space(2)), style.Align(style.Center)).Children(func() {
+				if links.deeper != "" {
+					ui.Button("Deeper ›").Tooltip("Open the deeper walkthrough of this step").OnClick(app.do(func() { app.nav.goTo(page{kindWalk, links.deeper}) }))
+					ui.Show(live(app, func() bool { return app.busy(links.deeper) }), func() { smallSpinner() })
+				} else {
+					ui.PrimaryButton("Go deeper").Tooltip("A walkthrough of this step, one level closer to the code").OnClick(app.do(func() { app.deeper(parent, step.ID) }))
 				}
-			} else {
-				ui.PrimaryButton(ctx, "Go deeper").Tooltip("A walkthrough of this step, one level closer to the code").OnClick(func() { app.deeper(parent, step.ID) })
+				ui.Button("Ask about this step").Tooltip("Ask in the side panel").OnClick(app.do(func() { app.askAbout(parent, step.ID) }))
+			})
+			for _, id := range links.asked {
+				app.walkRow(id)
 			}
-			ui.Button(ctx, "Ask about this step").Tooltip("Ask in the side panel").OnClick(func() { app.askAbout(parent, step.ID) })
 		})
-		for _, w := range asked {
-			app.walkRow(ctx, w)
-		}
 	})
 }
 
 // walkRow links to a walk from the page above it.
-func (app *app) walkRow(ctx *ui.Context, walk *review.Walk) {
-	theme := ctx.Theme()
-	row := linkRow(ctx.Key("walk-"+walk.ID)).Padding(theme.Space(2), theme.Space(3)).Gap(theme.Space(2)).AlignItems(ui.Center)
-	row.Children(func() {
-		ui.Text(ctx, "›").TextColor(theme.Accent)
-		ui.Text(ctx, app.rev.WalkTitle(walk)).SingleLine().Shrink(1).Grow(1)
-		targetMark(ctx, app.state(walk.ID))
-	})
-	if row.Clicked() {
-		if walk.Question != "" {
-			app.openQuestion(walk.ID)
+func (app *app) walkRow(id string) {
+	linkRow().Style(style.Padding(space(2), space(3)), style.Gap(space(2)), style.Align(style.Center)).OnClick(app.do(func() {
+		if app.rev.Walk(id).Question != "" {
+			app.openQuestion(id)
 		} else {
-			app.nav.goTo(page{kindWalk, walk.ID})
+			app.nav.goTo(page{kindWalk, id})
 		}
-	}
+	})).Children(func() {
+		ui.Text("›").Style(style.TextColor(style.Palette.Accent))
+		ui.Text(live(app, func() string {
+			if walk := app.rev.Walk(id); walk != nil {
+				return app.rev.WalkTitle(walk)
+			}
+			return ""
+		})).Style(style.SingleLine(true), style.Shrink(1), style.Grow(1))
+		app.targetMark(id)
+	})
 }
 
 // pathLabel names a step or an item of a section for the threads about
@@ -148,14 +159,6 @@ type snippet struct {
 	inDiff  bool
 	loading bool
 	missing string
-}
-
-func (app *app) snippetOf(ref review.Ref) snippet {
-	if app.diffs[ref.File] == nil {
-		app.readExtra(ref.File)
-	}
-	snippet, _ := app.loadedSnippet(ref)
-	return snippet
 }
 
 // loadedSnippet is the snippet of a reference from the files read so
@@ -238,11 +241,15 @@ func inHunk(hunks []editor.DiffHunk, side review.Side, line int) bool {
 // readExtra reads a file outside the changes on its first use. The
 // first load has no snapshot yet, and the view asks again once it shows.
 func (app *app) readExtra(path string) {
-	if app.extra[path] != nil || app.snap == nil {
+	if !app.needsExtra(path) {
 		return
 	}
 	app.extra[path] = &extraFile{loading: true}
 	app.loader.readFile(app.snap, path)
+}
+
+func (app *app) needsExtra(path string) bool {
+	return app.diffs[path] == nil && app.extra[path] == nil && app.snap != nil
 }
 
 // newExtraFile is a file outside the changes, read as text, or failing
@@ -256,35 +263,44 @@ func newExtraFile(path, text string, err error) *extraFile {
 
 // refView shows the snippet of a reference. discuss adds the items of the
 // part the snippet is in to the menu of its lines, when the part has any.
-func (app *app) refView(ctx *ui.Context, ref review.Ref, discuss func(*ui.Menu)) {
-	app.snippetView(ctx, ref, app.snippetOf(ref), discuss)
+func (app *app) refView(ref review.Ref, discuss func(*ui.Menu)) {
+	ui.Watch(live(app, func() bool { return app.needsExtra(ref.File) }), func(needs, _ bool) {
+		if needs {
+			app.readExtra(ref.File)
+			app.changed()
+		}
+	})
+	read := func() snippet {
+		snippet, _ := app.loadedSnippet(ref)
+		return snippet
+	}
+	part(app, read, func(snippet snippet) { app.snippetView(ref, snippet, discuss) })
 }
 
 // snippetView shows the lines of a reference under its label. The label
 // opens the diff when the lines are in it.
-func (app *app) snippetView(ctx *ui.Context, ref review.Ref, snippet snippet, discuss func(*ui.Menu)) {
-	theme := ctx.Theme()
-	ui.Column(ctx).Radius(radiusBox).Border(1, theme.Border).Clip().Children(func() {
-		ui.Row(ctx).Gap(theme.Space(2.5)).Padding(theme.Space(1.5), theme.Space(2.5)).AlignItems(ui.Center).Background(theme.Surface).Children(func() {
+func (app *app) snippetView(ref review.Ref, snippet snippet, discuss func(*ui.Menu)) {
+	ui.Column().Style(style.Radius(radiusBox), style.BorderWidth(1), style.BorderColor(style.Palette.Border), style.Overflow(style.Clip)).Children(func() {
+		ui.Row().Style(style.Gap(space(2.5)), style.Padding(space(1.5), space(2.5)), style.Align(style.Center), style.Background(style.Palette.Surface)).Children(func() {
 			if snippet.inDiff {
-				if textLink(ctx, ref.Label(), func(e ui.Element) { e.Font(monoFont).FontSize(fontSmall) }).Shrink(0).Tooltip("Open in the diff").Clicked() {
-					app.openRef(ref)
-				}
+				textLink(ref.Label(), style.Font(monoFont), style.FontSize(fontSmall)).Style(style.NoShrink(true)).Tooltip("Open in the diff").OnClick(app.do(func() { app.openRef(ref) }))
 			} else {
-				codeText(ctx, ref.Label()).SingleLine().Shrink(0)
+				codeText(ref.Label()).Style(style.SingleLine(true), style.NoShrink(true))
 			}
 			if ref.Why != "" {
-				caption(ctx, ref.Why).SingleLine().Shrink(1)
+				caption(ref.Why).Style(style.SingleLine(true), style.Shrink(1))
 			}
 		})
 		switch {
 		case snippet.loading:
-			ui.Spinner(ctx).Size(12, 12).Margin(theme.Space(2), theme.Space(2.5))
+			smallSpinner().Style(style.Margin(space(2), space(2.5)))
 		case snippet.missing != "":
-			caption(ctx, snippet.missing).Padding(theme.Space(1.5), theme.Space(2.5))
+			caption(snippet.missing).Style(style.Padding(space(1.5), space(2.5)))
 		}
 		if len(snippet.lines) > 0 {
-			app.snippetLines(ctx, ref, snippet, discuss)
+			part(app, func() *editor.Theme { return app.codeColors }, func(colors *editor.Theme) {
+				snippetLines(ref, snippet, colors, discuss)
+			})
 		}
 	})
 }
@@ -310,13 +326,11 @@ func (snippet snippet) tokens() [][]editor.Token {
 
 // snippetLines shows the highlighted lines of a snippet. Their text is
 // selectable, and their numbers are not.
-func (app *app) snippetLines(ctx *ui.Context, ref review.Ref, snippet snippet, discuss func(*ui.Menu)) {
-	theme := ctx.Theme()
-	colors := app.codeColors
-	numberColor := theme.TextMuted
-	lines := ui.Column(ctx).Selectable()
-	if codeThemeNamed(app.cfg.CodeTheme).ownBackground() {
-		lines.Background(colors.Background)
+func snippetLines(ref review.Ref, snippet snippet, colors *editor.Theme, discuss func(*ui.Menu)) {
+	numberColor := style.Palette.TextMuted
+	lines := ui.Column().Selectable()
+	if colors.Background.IsSet() {
+		lines.Style(style.Background(colors.Background))
 		numberColor = colors.LineNumber
 	}
 	if discuss != nil {
@@ -329,35 +343,36 @@ func (app *app) snippetLines(ctx *ui.Context, ref review.Ref, snippet snippet, d
 		})
 	}
 	tokens := snippet.tokens()
-	mark := theme.Success.Alpha(0.14)
+	mark := style.Palette.Success.Alpha(0.14)
 	if ref.Side == review.SideOld {
-		mark = theme.Danger.Alpha(0.14)
+		mark = style.Palette.Danger.Alpha(0.14)
 	}
 	lines.Children(func() {
 		for i, line := range snippet.lines {
-			row := ui.Row(ctx.Key(i)).Gap(theme.Space(2.5)).Padding(theme.Space(0.25), theme.Space(2.5))
+			row := ui.Row().Style(style.Gap(space(2.5)), style.Padding(space(0.25), space(2.5)))
 			if snippet.changed[i] {
-				row.Background(mark)
+				row.Style(style.Background(mark))
 			}
 			row.Children(func() {
-				codeText(ctx, fmt.Sprint(ref.Start+i)).TextColor(numberColor).Width(32).TextAlign(ui.End).Unselectable()
-				ui.RichText(ctx, codeSpans(line, tokens[i], colors)...).Font(monoFont).FontSize(fontSmall).SingleLine().Shrink(1)
+				codeText(fmt.Sprint(ref.Start+i)).Style(style.TextColor(numberColor), style.Width(32), style.TextAlign(style.End)).Unselectable()
+				ui.Spans(codeSpans(codeRuns(line, tokens[i]), colors)).Style(style.Font(monoFont), style.FontSize(fontSmall), style.SingleLine(true), style.Shrink(1))
 			})
 		}
 	})
 }
 
-// codeSpans colors the tokens of a line of code. Tabs show as four
-// spaces.
-func codeSpans(line string, tokens []editor.Token, colors *editor.Theme) []ui.Span {
-	spans := make([]ui.Span, 0, len(tokens)+1)
+// codeRun is a part of a line of code of one token kind.
+type codeRun struct {
+	text string
+	kind editor.TokenKind
+}
+
+// codeRuns splits a line of code at its tokens. Tabs show as four spaces,
+// and the text after the last token is plain.
+func codeRuns(line string, tokens []editor.Token) []codeRun {
+	runs := make([]codeRun, 0, len(tokens)+1)
 	add := func(text string, kind editor.TokenKind) {
-		style := colors.Tokens[kind]
-		span := ui.Span{Text: strings.ReplaceAll(text, "\t", "    "), Color: style.Color, Italic: style.Italic}
-		if style.Bold {
-			span.Weight = 700
-		}
-		spans = append(spans, span)
+		runs = append(runs, codeRun{strings.ReplaceAll(text, "\t", "    "), kind})
 	}
 	start := 0
 	for _, tok := range tokens {
@@ -367,8 +382,25 @@ func codeSpans(line string, tokens []editor.Token, colors *editor.Theme) []ui.Sp
 			start = end
 		}
 	}
-	if start < len(line) || len(spans) == 0 {
+	if start < len(line) || len(runs) == 0 {
 		add(line[start:], editor.TokenText)
+	}
+	return runs
+}
+
+// codeSpans colors the parts of a line of code.
+func codeSpans(runs []codeRun, colors *editor.Theme) []ui.Span {
+	spans := make([]ui.Span, len(runs))
+	for i, run := range runs {
+		look := colors.Tokens[run.kind]
+		attrs := []style.Attr{style.TextColor(look.Color)}
+		if look.Italic {
+			attrs = append(attrs, style.Italic(true))
+		}
+		if look.Bold {
+			attrs = append(attrs, style.FontWeight(style.Bold))
+		}
+		spans[i] = ui.Span{Text: run.text, Style: style.Of(attrs...)}
 	}
 	return spans
 }
@@ -408,78 +440,127 @@ func nearestHunk(hunks []editor.DiffHunk, ref review.Ref) int {
 	return best
 }
 
-func (app *app) walkPage(ctx *ui.Context, id string) {
-	theme := ctx.Theme()
-	walk := app.rev.Walk(id)
-	if walk == nil {
-		app.overviewPage(ctx, "")
-		return
+// crumb is a page above a walk, in the trail at the top of its page.
+type crumb struct {
+	label string
+	page  page
+}
+
+// crumbs are the pages above the walk.
+func (app *app) crumbs(id string) []crumb {
+	version := app.versionPage(app.versionOn(page{kindWalk, id}))
+	crumbs := []crumb{{app.pageLabel(version), version}}
+	path := app.rev.WalkPath(id)
+	for _, w := range path[:len(path)-1] {
+		crumbs = append(crumbs, crumb{app.rev.WalkTitle(w), page{kindWalk, w.ID}})
 	}
-	run := app.runner.run(app.rev, walk.ID)
-	st := app.state(walk.ID)
-	path := app.rev.WalkPath(walk.ID)
-	version := app.versionOn(page{kindWalk, walk.ID})
-	app.pageScroll(ctx, page{kindWalk, walk.ID}).Grow(1).FillWidth().Children(func() {
-		pageColumn(ctx).Gap(theme.Space(4)).Children(func() {
-			ui.Row(ctx).Gap(theme.Space(1.5)).AlignItems(ui.Center).Wrap().Children(func() {
-				crumb := func(label string, p page) {
-					link := textLink(ctx, excerpt(label, 40), func(e ui.Element) { e.FontSize(fontSmall) }).Tooltip(label)
-					if link.Clicked() {
-						app.nav.goTo(p)
+	return crumbs
+}
+
+// walkBody is what the main part of the page of a walk shows.
+type walkBody struct {
+	running, queued bool
+	content         *review.Walkthrough
+	markdown        string
+}
+
+func (app *app) walkBody(id string) walkBody {
+	walk := app.rev.Walk(id)
+	switch {
+	case app.runner.run(app.rev, id) != nil && len(walk.More) == 0:
+		return walkBody{running: true}
+	case app.state(id).status == targetQueued:
+		return walkBody{queued: true}
+	}
+	return walkBody{content: walk.Content, markdown: walk.Markdown}
+}
+
+func (app *app) walkPage(id string) {
+	title := live(app, func() string { return app.rev.WalkTitle(app.rev.Walk(id)) })
+	running := func() bool { return app.runner.run(app.rev, id) != nil }
+	app.pageScroll(page{kindWalk, id}).Style(style.Grow(1), style.MinHeight(0), style.Width(style.Fill)).Children(func() {
+		pageColumn().Style(style.Gap(space(4))).Children(func() {
+			ui.Row().Style(style.Gap(space(1.5)), style.Align(style.Center), style.Wrap(true)).Children(func() {
+				part(app, func() []crumb { return app.crumbs(id) }, func(crumbs []crumb) {
+					for _, c := range crumbs {
+						textLink(excerpt(c.label, 40), style.FontSize(fontSmall)).Tooltip(c.label).OnClick(app.do(func() { app.nav.goTo(c.page) }))
+						caption("›")
 					}
-					caption(ctx, "›")
-				}
-				crumb(app.pageLabel(app.versionPage(version)), app.versionPage(version))
-				for _, p := range path[:len(path)-1] {
-					crumb(app.rev.WalkTitle(p), page{kindWalk, p.ID})
-				}
-				caption(ctx, excerpt(app.rev.WalkTitle(walk), 40))
-			})
-			ui.Row(ctx).Gap(theme.Space(3)).AlignItems(ui.Center).Children(func() {
-				pageTitle(ctx, app.rev.WalkTitle(walk)).Grow(1).Shrink(1)
-				app.cmdButton(ctx, "stop-walk", walk.ID, "Stop")
-				app.moreButton(ctx, walk.ID, "regenerate-walk", "walk-log", "", "delete-walk")
-			})
-			if step, ok := app.rev.StepOf(walk); ok && walk.Question != "" {
-				caption(ctx, "About the step: "+step.Title)
-			}
-			app.staleBanner(ctx, version)
-			switch {
-			case run != nil && len(walk.More) == 0:
-				activityLine(ctx, run.activity)
-			case st.status == targetQueued:
-				ui.Row(ctx).Gap(theme.Space(1.5)).AlignItems(ui.Center).Children(func() {
-					ui.Spinner(ctx).Size(12, 12)
-					caption(ctx, fmt.Sprintf("Waiting: the app writes %d walkthroughs at a time.", maxAhead))
-					ui.Button(ctx, "Start now").OnClick(func() { app.runner.startNow(app.rev, walk.ID) })
 				})
-			case walk.Content != nil:
-				app.walkthrough(ctx, walk.ID, walk.Content)
-			case walk.Markdown != "":
-				markdown.View(ctx, walk.Markdown, &app.md)
-			}
-			for i, turn := range walk.More {
-				outlineCard(ctx.Key(fmt.Sprintf("more-%d", i))).Gap(theme.Space(2.5)).Children(func() {
-					cardTitle(ctx, "Follow-up: "+turn.Question)
-					if i == len(walk.More)-1 && run != nil {
-						ui.Spinner(ctx).Size(14, 14)
-						return
-					}
-					app.answerView(ctx, turn)
-				})
-			}
-			if walk.Question != "" && !st.busy() {
-				ui.Button(ctx, "Ask a follow-up").Tooltip("Continue this conversation in the side panel").OnClick(func() { app.openQuestion(walk.ID) })
-			}
-			if walk.Err != "" && run == nil {
-				failureBox(ctx, walk.Err)
-			}
-			if run == nil && walk.Agent != "" {
-				caption(ctx, writtenBy(walk.Agent, walk.Model, walk.Generated))
-			}
-			app.askWalk(ctx, walk.ID)
+				caption(func() string { return excerpt(title(), 40) })
+			})
+			ui.Row().Style(style.Gap(space(3)), style.Align(style.Center)).Children(func() {
+				pageTitle(title).Style(style.Grow(1), style.Shrink(1))
+				app.cmdButton("stop-walk", id, "Stop")
+				app.moreButton(id, "regenerate-walk", "walk-log", "", "delete-walk")
+			})
+			app.noteLine(func() string {
+				walk := app.rev.Walk(id)
+				if step, ok := app.rev.StepOf(walk); ok && walk.Question != "" {
+					return "About the step: " + step.Title
+				}
+				return ""
+			})
+			app.staleBanner(func() *review.Overview { return app.versionOn(page{kindWalk, id}) })
+			part(app, func() walkBody { return app.walkBody(id) }, func(body walkBody) { app.showWalk(id, body) })
+			part(app, func() []review.Turn { return slices.Clone(app.rev.Walk(id).More) }, func(turns []review.Turn) {
+				for i, turn := range turns {
+					outlineCard().Style(style.Gap(space(2.5))).Children(func() {
+						cardTitle("Follow-up: " + turn.Question)
+						ui.Show(live(app, func() bool { return i == len(turns)-1 && running() }),
+							func() { smallSpinner() }, func() { app.answerView(turn) })
+					})
+				}
+			})
+			ui.Show(live(app, func() bool { return app.rev.Walk(id).Question != "" && !app.state(id).busy() }), func() {
+				ui.Button("Ask a follow-up").Tooltip("Continue this conversation in the side panel").OnClick(app.do(func() { app.openQuestion(id) }))
+			})
+			part(app, func() string {
+				if running() {
+					return ""
+				}
+				return app.rev.Walk(id).Err
+			}, func(err string) {
+				if err != "" {
+					failureBox(err)
+				}
+			})
+			app.noteLine(func() string {
+				walk := app.rev.Walk(id)
+				if running() || walk.Agent == "" {
+					return ""
+				}
+				return writtenBy(walk.Agent, walk.Model, walk.Generated)
+			})
+			app.askWalk(id)
 		})
 	})
+}
+
+// noteLine is a caption with the text read gives, and nothing for none.
+func (app *app) noteLine(read func() string) {
+	part(app, read, func(text string) {
+		if text != "" {
+			caption(text)
+		}
+	})
+}
+
+func (app *app) showWalk(id string, body walkBody) {
+	switch {
+	case body.running:
+		activityLine(app.activityOf(id))
+	case body.queued:
+		ui.Row().Style(style.Gap(space(1.5)), style.Align(style.Center)).Children(func() {
+			smallSpinner()
+			caption(fmt.Sprintf("Waiting: the app writes %d walkthroughs at a time.", maxAhead))
+			ui.Button("Start now").OnClick(app.do(func() { app.runner.startNow(app.rev, id) }))
+		})
+	case body.content != nil:
+		app.walkthrough(id, body.content)
+	case body.markdown != "":
+		app.markdown(body.markdown)
+	}
 }
 
 func writtenBy(provider agent.Provider, model string, at time.Time) string {
@@ -501,28 +582,29 @@ func overviewBy(ov *review.Overview) string {
 
 // askWalk asks a question about a walkthrough as a whole, and lists the
 // questions asked before.
-func (app *app) askWalk(ctx *ui.Context, parent string) {
-	theme := ctx.Theme()
-	key := app.questionDraftKey(nil, askTarget{parent, ""})
-	draft := app.drafts[key]
-	submit := func() {
-		if question := strings.TrimSpace(draft); question != "" {
-			app.drafts[key] = ""
+func (app *app) askWalk(parent string) {
+	draft := app.draft(app.questionDraftKey(nil, askTarget{parent, ""}))
+	empty := func() bool { return strings.TrimSpace(draft.Get()) == "" }
+	submit := app.do(func() {
+		if question := strings.TrimSpace(draft.Peek()); question != "" {
+			draft.Set("")
 			app.askQuestion(parent, "", question)
 		}
-	}
-	ui.Column(ctx).Gap(theme.Space(2)).Margin(theme.Space(2), 0, 0, 0).Children(func() {
-		heading(ctx, "Ask about the changes")
-		caption(ctx, "The answer opens in the side panel, as a short walkthrough. The agent starts from what it learned for this page, and you can ask follow-up questions there.")
-		ui.Row(ctx).Gap(theme.Space(2)).AlignItems(ui.Center).Children(func() {
-			in := ui.TextInput(ctx.Key("ask-"+key), &draft).Placeholder("Why did the agent change the cache key?").Grow(1).OnSubmit(submit)
-			if in.Changed() {
-				app.drafts[key] = draft
-			}
-			ui.PrimaryButton(ctx, "Ask").Disabled(strings.TrimSpace(draft) == "").OnClick(submit)
+	})
+	ui.Column().Style(style.Gap(space(2)), style.Margin(space(2), 0, 0, 0)).Children(func() {
+		heading("Ask about the changes")
+		caption("The answer opens in the side panel, as a short walkthrough. The agent starts from what it learned for this page, and you can ask follow-up questions there.")
+		ui.Row().Style(style.Gap(space(2)), style.Align(style.Center)).Children(func() {
+			ui.TextInput(draft).Placeholder("Why did the agent change the cache key?").OnSubmit(submit).Key("ask").Style(style.Grow(1))
+			ui.PrimaryButton("Ask").Disabled(empty).OnClick(submit)
 		})
-		for _, w := range app.rev.WalksOn(parent, "") {
-			app.walkRow(ctx, w)
-		}
+		part(app, func() stepLinks { return app.stepLinks(parent, "") }, func(links stepLinks) {
+			if links.deeper != "" {
+				app.walkRow(links.deeper)
+			}
+			for _, id := range links.asked {
+				app.walkRow(id)
+			}
+		})
 	})
 }

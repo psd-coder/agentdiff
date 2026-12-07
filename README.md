@@ -57,7 +57,7 @@ To update, run the installer of the new release. The app finds the CLIs on the `
 
 ### Linux
 
-The app runs on x64 and ARM64 distributions with glibc and GTK 3, as Debian, Ubuntu, Fedora, Arch and openSUSE. It does not run on distributions with musl, as Alpine. On NixOS it needs `nix-ld`.
+The app runs on x64 and ARM64 distributions with glibc and GTK 4.14 or later, as Debian 13, Ubuntu 24.04, Fedora, Arch and openSUSE Tumbleweed. Debian 12 and Ubuntu 22.04 have an older GTK. It does not run on distributions with musl, as Alpine. On NixOS it needs `nix-ld`.
 
 On Debian and Ubuntu, download `agentdiff_amd64.deb` (`agentdiff_arm64.deb` on ARM64) from the [latest release](https://github.com/psd-coder/agentdiff/releases/latest) and install it:
 
@@ -107,6 +107,7 @@ When the agent CLI lives in a dev container, set Command in Settings > Agent to 
 - **Your own prompts**: rewrite any prompt the app sends, in Settings or in `.agentdiff/prompts/` of a repository. Ask for your own sections, as a list of risks, next to the steps. The app still reads the answer, so snippets, Go deeper and threads keep working.
 - **Files grouped by intent**: the agent puts every changed file into a group, in the order you should read them. Without an explanation, files are grouped by directory.
 - **Any scope**: uncommitted changes (untracked files included), any branch against any base without a checkout, a single commit of that branch, or a custom `from..to` range. The branch picker also opens other worktrees of the repository.
+- **Links to the code**: code in an answer that names a changed file, as `cache.go:6`, is a link. It opens the diff of the file with those lines selected.
 - **Comments anywhere**: click `+` in the gutter, select line numbers, comment on a whole file or on one part of the explanation.
 - **Separate discussion threads**: the first question of a thread forks the agent session that wrote the explanation, so it starts with that context. Later questions go on in the thread's own session, and threads never mix.
 - **Feedback for the agent**: one Markdown document with a `path:line (+)` heading per comment, the quoted code, and the agent's answers if you want them. Copy it, or save it and copy a prompt that points to the file.
@@ -114,7 +115,7 @@ When the agent CLI lives in a dev container, set Command in Settings > Agent to 
 - **Read-only agents**: Codex runs in its `read-only` sandbox. Claude runs in `dontAsk` mode with an allow list of read commands (`git diff`, `git show`, `grep`, `cat` and a few more), so any other Bash call is refused. OpenCode gets the same allow list, and it refuses a command with a `>` redirect or `--output`. On macOS, OpenCode also runs in a sandbox that refuses every write in the repository. Windows and Linux have no such sandbox, so there only the permission rules keep OpenCode read-only, and a shell redirect at the end of a pipeline gets past them. By default a run also leaves out your own agent setup, so your hooks do not run during a review.
 - **Settings**: agent, model, effort, a model and effort for automatic runs, the command that runs the CLI, also in a container, extra CLI arguments, prompts.
 - **Your own shortcuts**: any command can get a shortcut in Settings, also the ones outside the menu bar, as Mark File as Viewed.
-- **Native UI**: built with [MyGo](https://mygo.egoist.dev) in Go, drawn with Metal on macOS, Direct3D 11 on Windows and OpenGL on Linux, no webview. The macOS app bundle is 10.9 MB.
+- **Native UI**: built with [MyGo](https://mygo.egoist.dev) in Go, drawn with Metal on macOS, Direct3D 11 on Windows and Vulkan on Linux, no webview. A Linux machine without a GPU draws it on the CPU. The macOS app bundle for Apple silicon is 19.0 MB.
 
 ## Building from source
 
@@ -257,7 +258,7 @@ The app saves everything under `~/Library/Application Support/AgentDiff/` on mac
 
 | File | Holds |
 | --- | --- |
-| `config.json` | global settings, the prompts you changed, recent repositories, split or unified diff, flat or grouped file list, hidden viewed files, the commands you ran last from the command palette, the shortcuts you changed, the theme and the code theme |
+| `config.json` | global settings, the prompts you changed, recent repositories, split or unified diff, the width of the left side of a split diff, flat or grouped file list, hidden viewed files, the commands you ran last from the command palette, the shortcuts you changed, the theme and the code theme |
 | `reviews/<repo hash>/<scope>.json` | explanation, groups, threads, and viewed files of one scope. The hash is of the repository path, so a moved repository starts with empty reviews |
 | `reviews/<repo hash>/<scope>.runs/<run>.jsonl` | the raw log of one agent run: the run's details on the first line, then one line per command, prompt, output line, stderr line and exit. `<run>.usage.json` next to it holds the tokens the run spent. Each review keeps its last 50 runs. The logs hold the file contents the agent read |
 
@@ -305,6 +306,7 @@ A repository can give its own prompts in `.agentdiff/prompts/`, with the file na
 | `go tool mygo dev` | Builds a development app and restarts it on every change. It opens the `agentdiff` repository itself |
 | `go tool mygo build` | Builds `AgentDiff.app` and a `.dmg` into `build/darwin-arm64/` |
 | `go tool mygo build -platform windows/amd64,linux/amd64,linux/arm64` | Builds the Windows app and installer into `build/windows-amd64/`, and the Linux app, archive, `install.sh` and `.deb` into `build/linux-amd64/` and `build/linux-arm64/` |
+| `go build -tags e2e -o /tmp/agentdiff .`, then `MYGO_AUTOMATION=/tmp/agentdiff.sock /tmp/agentdiff` | Starts an app that `go tool mygo-automation` can click, type in and take screenshots of. `go tool mygo-automation skills` prints its guide |
 | `go test ./...` | Runs all tests, with no network and no agent calls |
 | `AGENTDIFF_SNAPSHOTS=/tmp/snaps go test ./internal/app` | Also writes PNG screenshots of the main screens, rendered without a window, into an existing directory |
 | `AGENTDIFF_E2E=claude go test -run TestEndToEnd -v ./internal/app` | Asks a real agent (`claude`, `codex` or `opencode`) to explain this repository's last commit, then asks a question in a forked session. It uses your subscription or API key. `AGENTDIFF_E2E_MODEL` sets the model |

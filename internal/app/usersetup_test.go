@@ -13,7 +13,7 @@ import (
 func TestUserSetupCheckbox(t *testing.T) {
 	app := newTestApp(t)
 	app.openSettings()
-	app.settings.tab = agentTab
+	app.settings.tab.Set(agentTab)
 	tt := ui.NewTester(app.settingsView, settingsWidth, settingsMaxHeight)
 	if app.cfg.Agent().UserSetup {
 		t.Fatal("a new config loads the user's own setup")
@@ -23,6 +23,8 @@ func TestUserSetupCheckbox(t *testing.T) {
 	}
 
 	app.settings.provider = 1
+	app.saveSettings()
+	app.changed()
 	tt.Frame()
 	snapshot(t, tt, "settings-user-setup")
 	if !tt.HasText("Codex runs without your config.toml, hooks, plugins, apps and the AGENTS.md files of the repository, so a model set in config.toml does not apply. Codex still reads ~/.codex/AGENTS.md and your skills, because the CLI has no option to leave them out. The Prompts tab holds the instructions it gets.") {
@@ -44,7 +46,7 @@ func TestUserSetupCheckbox(t *testing.T) {
 func TestModelFieldShowsHowOpenCodeNamesModels(t *testing.T) {
 	app := newTestApp(t)
 	app.openSettings()
-	app.settings.tab = agentTab
+	app.settings.tab.Set(agentTab)
 	tt := ui.NewTester(app.settingsView, settingsWidth, settingsMaxHeight)
 	const help = "OpenCode takes the provider and the model."
 	if tt.HasText(help) {
@@ -52,6 +54,8 @@ func TestModelFieldShowsHowOpenCodeNamesModels(t *testing.T) {
 	}
 
 	app.settings.provider = 2
+	app.saveSettings()
+	app.changed()
 	tt.Frame()
 	snapshot(t, tt, "settings-opencode")
 	if !tt.HasText(help) {
@@ -62,7 +66,7 @@ func TestModelFieldShowsHowOpenCodeNamesModels(t *testing.T) {
 func TestEachAgentKeepsItsModel(t *testing.T) {
 	app := newTestApp(t)
 	app.openSettings()
-	app.settings.tab = agentTab
+	app.settings.tab.Set(agentTab)
 	tt := ui.NewTester(app.settingsView, settingsWidth, settingsMaxHeight)
 	typeModel := func(model string) {
 		t.Helper()
@@ -105,7 +109,7 @@ func TestAgentLabelOpensAgentSettings(t *testing.T) {
 		t.Fatalf("%v: %q", err, tt.Texts())
 	}
 	tt.Frame()
-	if app.settings == nil || app.settings.tab != agentTab || providers[app.settings.provider] != agent.OpenCode {
+	if app.settings == nil || app.settings.tab.Peek() != agentTab || providers[app.settings.provider] != agent.OpenCode {
 		t.Errorf("settings = %+v, want the Agent tab on OpenCode", app.settings)
 	}
 }
@@ -173,9 +177,11 @@ func TestCommandHelpWarnsWhenTheSandboxDoesNotReach(t *testing.T) {
 func TestCommandFieldKeepsQuotedWords(t *testing.T) {
 	app := newTestApp(t)
 	app.openSettings()
-	app.settings.tab = agentTab
+	app.settings.tab.Set(agentTab)
 	tt := ui.NewTester(app.settingsView, settingsWidth, settingsMaxHeight)
 	app.settings.agent.command = `docker exec -i "my box" claude`
+	app.saveSettings()
+	app.changed()
 	tt.Frame()
 	want := []string{"docker", "exec", "-i", "my box", "claude"}
 	if got := app.store.LoadConfig().Agent().Command; !slices.Equal(got, want) {

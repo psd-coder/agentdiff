@@ -61,12 +61,12 @@ func TestRecordedControlKeysOffMac(t *testing.T) {
 	app.platform = platformOf("windows")
 	app.km = nil
 	app.startRecording("refresh")
-	app.keyInput(ui.InputEvent{Kind: ui.InputKeyDown, Key: ui.KeyK, Mods: ui.Ctrl | ui.Shift})
+	app.keyInput(ui.KeyEvent{Key: ui.KeyK, Mods: ui.Ctrl | ui.Shift})
 	if got := app.keymap().of("refresh"); got != "Shift+CmdOrCtrl+K" {
 		t.Errorf("recorded keys = %q", got)
 	}
 	app.startRecording("refresh")
-	if app.keyInput(ui.InputEvent{Kind: ui.InputKeyDown, Key: ui.KeyJ, Mods: ui.Super}) {
+	if app.keyInput(ui.KeyEvent{Key: ui.KeyJ, Mods: ui.Super}) {
 		t.Error("keys with the Windows key alone were recorded")
 	}
 }

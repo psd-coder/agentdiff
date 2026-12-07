@@ -8,10 +8,10 @@ import (
 	"strings"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/psd-coder/agentdiff/internal/agent"
-	"github.com/psd-coder/agentdiff/internal/review"
 )
 
 // titleBarHeight is the height of the toolbar, which the window's title
@@ -20,29 +20,34 @@ const titleBarHeight = 52
 
 // toolbar is the title bar of the window on macOS, over the page. It drags
 // the window, as a title bar does.
-func (app *app) toolbar(ctx *ui.Context) {
-	theme := ctx.Theme()
-	bar := ctx.TitleBar()
-	ui.Row(ctx).Height(titleBarHeight).Shrink(0).Gap(theme.Space(2)).Padding(0, bar.Right+theme.Space(2), 0, theme.Space(2)).AlignItems(ui.Center).
-		BorderWidth(0, 0, 1, 0).BorderColor(theme.Border).DragWindow().Children(func() {
-		ui.Toolbar(ctx, func() {
-			prev, hasPrev := app.nav.prev(app.pageGone)
-			app.toolButton(ctx, "back", backIcon, "Back", app.navTip("Back", prev, hasPrev), 0)
-			next, hasNext := app.nav.next(app.pageGone)
-			app.toolButton(ctx, "forward", forwardIcon, "Forward", app.navTip("Forward", next, hasNext), 0)
-			app.projectPicker(ctx)
-			app.branchPicker(ctx)
-		}).Shrink(1).Label("Changes")
-		ui.Spacer(ctx)
-		label, tip := agentLabel(app.cfg.Agent())
-		ui.Toolbar(ctx, func() {
-			ui.Button(ctx.Key("agent-settings"), "").Label(label).Tooltip(tip).OnClick(func() { app.openSettingsTab(agentTab) }).Children(func() {
-				caption(ctx, label).SingleLine()
+func (app *app) toolbar() {
+	ctx := ui.Current()
+	ui.Row().Style(
+		style.Height(titleBarHeight), style.NoShrink(true), style.Gap(space(2)), style.Align(style.Center), style.BorderColor(style.Palette.Border), style.BorderWidth(0, 0, 1, 0),
+		style.PaddingLeft(space(2)), style.PaddingRight(func() float32 { return ctx.TitleBar().Get().Right + space(2) }),
+	).DragWindow().Children(func() {
+		ui.Toolbar(func() {
+			app.toolButton("back", backIcon, "Back", func() string {
+				to, ok := app.nav.prev(app.pageGone)
+				return app.navTip("Back", to, ok)
+			}, nil)
+			app.toolButton("forward", forwardIcon, "Forward", func() string {
+				to, ok := app.nav.next(app.pageGone)
+				return app.navTip("Forward", to, ok)
+			}, nil)
+			app.projectPicker()
+			app.branchPicker()
+		}).Style(style.Shrink(1)).Label("Changes")
+		ui.Spacer()
+		ui.Toolbar(func() {
+			label := live(app, func() string { label, _ := agentLabel(app.cfg.Agent()); return label })
+			tip := live(app, func() string { _, tip := agentLabel(app.cfg.Agent()); return tip })
+			ui.Button("").Key("agent-settings").Label(label).Tooltip(tip).OnClick(app.do(func() { app.openSettingsTab(agentTab) })).Children(func() {
+				caption(label).Style(style.SingleLine(true))
 			})
-			app.toolButton(ctx, "agent-log", logIcon, "Agent log", "Agent log", 0)
-			feedbackCount := len(review.ExportedThreads(app.rev, review.ExportOptions{}))
-			app.toolButton(ctx, "go-feedback", sendIcon, "Feedback", "Feedback", feedbackCount)
-		}).Shrink(0).Label("Actions")
+			app.toolButton("agent-log", logIcon, "Agent log", func() string { return "Agent log" }, nil)
+			app.toolButton("go-feedback", sendIcon, "Feedback", func() string { return "Feedback" }, app.feedbackCount)
+		}).Style(style.NoShrink(true)).Label("Actions")
 	})
 }
 
@@ -60,114 +65,138 @@ func agentLabel(cfg agent.Config) (label, tip string) {
 func orDefault(value string) string { return cmp.Or(value, "default") }
 
 // toolButton is a button of the toolbar that runs the command id, named
-// label. It shows the icon, and count as a badge when it is above zero.
-// Its tooltip shows tip and the shortcut.
-func (app *app) toolButton(ctx *ui.Context, id string, svg *ui.SVG, label, tip string, count int) {
+// label. It shows the icon, and what count gives as a badge when it is
+// above zero. Its tooltip shows tip and the shortcut.
+func (app *app) toolButton(id string, svg *ui.SVG, label string, tip func() string, count func() int) {
 	cm := app.cmd(id)
-	tip = cmp.Or(app.keyTip(tip, id), tip)
-	ui.Button(ctx.Key(id), "").Label(label).Tooltip(tip).Disabled(!app.applies(cm, "")).OnClick(func() { cm.run(ctx, "") }).Children(func() {
-		ui.Icon(ctx, svg).FontSize(iconTool)
-		countBadge(ctx, count)
-	})
-}
-
-func (app *app) projectPicker(ctx *ui.Context) {
-	theme := ctx.Theme()
-	anchor := pickerButton(ctx, folderIcon, app.repo.Name(), "", app.projectsOpen).Tooltip(app.repo.Root + "\n" + app.tooltip(app.cmd("switch-project"))).Label("Project")
-	if anchor.Clicked() || anchor.Shortcut(0, ui.KeyDown) && !app.projectsOpen {
-		app.runOn(ctx, "switch-project", "")
-	}
-	app.takeFocus(anchor, "project")
-	ui.Popover(ctx, anchor, &app.projectsOpen, func() {
-		recent := app.cfg.Recent
-		choose := func(i int) {
-			app.projectsOpen, app.refocus = false, "project"
-			switch {
-			case i == len(recent):
-				app.chooseRepo()
-			case recent[i] != app.repo.Root:
-				app.openRepo(recent[i])
+	ui.Button("").Key(id).Label(label).
+		Tooltip(live(app, func() string { return cmp.Or(app.keyTip(tip(), id), tip()) })).
+		Disabled(live(app, func() bool { return !app.applies(cm, "") })).
+		OnClick(func() { app.runOn(id, "") }).
+		Children(func() {
+			ui.Icon(svg).Style(style.FontSize(iconTool))
+			if count != nil {
+				countBadge(live(app, count))
 			}
-		}
-		ui.Column(ctx).MinWidth(360).MaxWidth(480).FillWidth().Gap(theme.Space(0.5)).Children(func() {
-			smallLabel(ctx, "Projects").Padding(theme.Space(1), theme.Space(2))
-			app.projectList(ctx, &app.projectNav, app.repo.Root, true, choose)
 		})
+}
+
+func (app *app) projectPicker() {
+	anchor := pickerButton(folderIcon, live(app, func() string { return app.repo.Name() }), func() string { return "" }, app.projectsOpen).
+		Tooltip(live(app, func() string { return app.repo.Root + "\n" + app.tooltip(app.cmd("switch-project")) })).Label("Project").
+		FocusBind(app.focus, "project").OnClick(func() { app.runOn("switch-project", "") })
+	anchor.OnKey(opensList(app.projectsOpen, func() { app.runOn("switch-project", "") }))
+	ui.Popover(anchor, app.projectsOpen, func(panel ui.Element) {
+		choose := func(path string) {
+			app.projectsOpen.Set(false)
+			switch path {
+			case addProject:
+				app.chooseRepo()
+			case app.repo.Root:
+			default:
+				app.openRepo(path)
+			}
+			app.changed()
+		}
+		panel.Style(style.Width(480), style.Gap(space(0.5)))
+		smallLabel("Projects").Style(style.Padding(space(1), space(2)))
+		app.projectList(true, choose).Style(style.MaxHeight(420))
 	})
 }
 
-// projectList lists the recent projects, open marked as open, and with
+// opensList is the OnKey of a button that opens a list below it, which
+// Down opens too.
+func opensList(open *ui.Signal[bool], toggle func()) func(ui.KeyEvent) bool {
+	return func(ev ui.KeyEvent) bool {
+		if ev.Key != ui.KeyDown || ev.Mods != 0 || open.Peek() {
+			return false
+		}
+		toggle()
+		return true
+	}
+}
+
+// The heights of the rows of the lists in popovers. A popover takes the
+// height of its list from them, before the list has measured its rows.
+const (
+	projectRowHeight = 40
+	branchRowHeight  = 29
+)
+
+// addProject is the key of the last row of the list of projects, which
+// adds one.
+const addProject = "add"
+
+// projectList lists the recent projects, the open one marked, and with
 // add, a last row to add one. Up, Down, Home and End move the highlight,
-// Return or Space calls choose with its index, len(cfg.Recent) for the
-// add row, and CmdOrCtrl+Backspace or Delete removes the highlighted project.
-func (app *app) projectList(ctx *ui.Context, nav *pickList, open string, add bool, choose func(index int)) {
-	theme := ctx.Theme()
-	recent := app.cfg.Recent
-	rowCount := len(recent)
-	if add {
-		rowCount++
-	}
-	list, rows := nav.list(ctx, "Projects", func(addRow pickRow) {
-		for i, p := range recent {
-			row := addRow(ctx.Key(p), func() {
-				ui.Icon(ctx, folderIcon).FontSize(iconMenu).TextColor(theme.TextMuted)
-				ui.Column(ctx).Grow(1).Shrink(1).Children(func() {
-					ui.Text(ctx, filepath.Base(p)).Bold().SingleLine()
-					smallCaption(ctx, p).SingleLine()
-				})
-				if p == open {
-					ui.Icon(ctx, checkIcon).FontSize(iconMenu).TextColor(theme.Accent).Label("Open")
-				}
-			}, nil).Label(filepath.Base(p) + ", " + p)
-			row.ContextMenu(func(m *ui.Menu) {
-				app.menuItem(ctx, m, "Show in "+app.platform.fileManager, func(*ui.Context) { mygo.Shell.ShowItemInFolder(p) })
-				app.menuItem(ctx, m, "Copy Path", func(ctx *ui.Context) { ctx.WriteClipboard(p) })
-				m.Separator()
-				app.menuItem(ctx, m, "Remove from List…", func(*ui.Context) { app.confirmRemoveProject(p) })
-			})
-			if row.Clicked() {
-				choose(i)
-			}
-		}
+// Return or Space calls choose with its path, addProject for the add row,
+// and CmdOrCtrl+Backspace or Delete removes the highlighted project.
+func (app *app) projectList(add bool, choose func(path string)) ui.Element {
+	rows := live(app, func() []string {
+		rows := slices.Clone(app.cfg.Recent)
 		if add {
-			ui.Divider(ctx).Margin(theme.Space(1), 0)
-			row := addRow(ctx, func() {
-				ui.Icon(ctx, plusIcon).FontSize(iconMenu).TextColor(theme.TextMuted)
-				ui.Text(ctx, "Add project…")
-			}, nil).Label("Add project…")
-			if row.Clicked() {
-				choose(len(recent))
-			}
+			rows = append(rows, addProject)
 		}
+		return rows
 	})
-	list.Focusable().AutoFocus()
-	app.takeFocus(list, "switch-project")
-	for _, k := range []ui.Key{ui.KeyDown, ui.KeyUp, ui.KeyPageDown, ui.KeyPageUp} {
-		if list.Shortcut(0, k) {
-			nav.key(k, rowCount)
-		}
+	open := ""
+	if app.repo != nil {
+		open = app.repo.Root
 	}
-	switch {
-	case list.Shortcut(0, ui.KeyHome):
-		nav.open(0)
-	case list.Shortcut(0, ui.KeyEnd):
-		nav.open(rowCount - 1)
-	case list.Shortcut(0, ui.KeyEnter) || list.Shortcut(0, ui.KeySpace):
-		if nav.hi < rowCount {
-			choose(nav.hi)
-		}
-	case list.Shortcut(ui.Cmd, ui.KeyBackspace) || list.Shortcut(0, ui.KeyDelete):
-		if nav.hi < len(recent) {
-			app.confirmRemoveProject(recent[nav.hi])
-		}
+	highlight := ui.NewSignal(open)
+	if open == "" && len(app.cfg.Recent) > 0 {
+		highlight = ui.NewSignal(app.cfg.Recent[0])
 	}
-	nav.activate(list, rows)
+	list := pickList(rows, func(path string) string { return path }, highlight, choose, func(path string, row ui.ListRow) {
+		if path == addProject {
+			row.Element().Label("Add project…")
+			pickBody(func() {
+				ui.Icon(plusIcon).Style(style.FontSize(iconMenu), style.TextColor(style.Palette.TextMuted))
+				ui.Text("Add project…")
+			})
+			ui.Divider().Style(style.Position(style.Absolute), style.Top(0), style.Left(0), style.Right(0))
+			return
+		}
+		row.Element().Label(filepath.Base(path) + ", " + path).ContextMenu(func(m *ui.Menu) {
+			app.menuItem(m, "Show in "+app.platform.fileManager, func() { mygo.Shell.ShowItemInFolder(path) })
+			app.menuItem(m, "Copy Path", func() { ui.Current().WriteClipboard(path) })
+			m.Separator()
+			app.menuItem(m, "Remove from List…", func() { app.confirmRemoveProject(path) })
+		})
+		pickBody(func() {
+			ui.Icon(folderIcon).Style(style.FontSize(iconMenu), style.TextColor(style.Palette.TextMuted))
+			ui.Column().Style(style.Grow(1), style.Shrink(1)).Children(func() {
+				ui.Text(filepath.Base(path)).Style(style.FontWeight(style.Bold), style.SingleLine(true))
+				smallCaption(path).TruncateStart().Style(style.SingleLine(true))
+			})
+			if path == open {
+				ui.Icon(checkIcon).Style(style.FontSize(iconMenu), style.TextColor(style.Palette.Accent)).Label("Open")
+			}
+		})
+	}).EstimatedRowHeight(projectRowHeight).OnActivate(choose).RowLabel(func(path string) string {
+		if path == addProject {
+			return "Add project…"
+		}
+		return filepath.Base(path)
+	})
+	return list.Label("Projects").FocusRing(false).AutoFocus().OnKey(func(ev ui.KeyEvent) bool {
+		picked := highlight.Peek()
+		switch {
+		case ev.Key == ui.KeySpace && ev.Mods == 0:
+			choose(picked)
+		case ev.Key == ui.KeyBackspace && ev.Mods == ui.Cmd, ev.Key == ui.KeyDelete && ev.Mods == 0:
+			if picked != addProject {
+				app.confirmRemoveProject(picked)
+				app.changed()
+			}
+		default:
+			return false
+		}
+		return true
+	})
 }
 
-func (app *app) toggleProjects() {
-	app.projectsOpen = !app.projectsOpen
-	app.projectNav.open(slices.Index(app.cfg.Recent, app.repo.Root))
-}
+func (app *app) toggleProjects() { app.projectsOpen.Set(!app.projectsOpen.Peek()) }
 
 func (app *app) confirmRemoveProject(path string) {
 	detail := "AgentDiff forgets the folder. Its saved reviews stay and come back when you open it again."
@@ -180,113 +209,112 @@ func (app *app) confirmRemoveProject(path string) {
 	})
 }
 
-func (app *app) branchPicker(ctx *ui.Context) {
-	theme := ctx.Theme()
-	label, detail := app.cmpr.label()
-	ui.Row(ctx).AlignItems(ui.Stretch).Gap(theme.Space(1)).Children(func() {
-		anchor := pickerButton(ctx, branchIcon, label, detail, app.branchesOpen).Label("Branch").Tooltip(app.tooltip(app.cmd("switch-branch")))
-		if anchor.Clicked() || anchor.Shortcut(0, ui.KeyDown) && !app.branchesOpen {
-			app.runOn(ctx, "switch-branch", "")
-		}
-		app.takeFocus(anchor, "branch")
-		app.toolButton(ctx, "compare", compareIcon, "Compare", app.cmd("compare").tip, 0)
-		ui.Popover(ctx, anchor, &app.branchesOpen, func() { app.branchList(ctx) })
+func (app *app) branchPicker() {
+	ui.Row().Style(style.Align(style.Stretch), style.Gap(space(1))).Children(func() {
+		label := live(app, func() string { label, _ := app.cmpr.label(); return label })
+		detail := live(app, func() string { _, detail := app.cmpr.label(); return detail })
+		anchor := pickerButton(branchIcon, label, detail, app.branchesOpen).Label("Branch").
+			Tooltip(live(app, func() string { return app.tooltip(app.cmd("switch-branch")) })).
+			FocusBind(app.focus, "branch").OnClick(func() { app.runOn("switch-branch", "") })
+		anchor.OnKey(opensList(app.branchesOpen, func() { app.runOn("switch-branch", "") }))
+		app.toolButton("compare", compareIcon, "Compare", func() string { return app.cmd("compare").tip }, nil)
+		ui.Popover(anchor, app.branchesOpen, func(panel ui.Element) {
+			panel.Style(style.MinWidth(340), style.MaxWidth(560), style.Gap(space(1)))
+			app.branchList()
+		})
 	})
 }
 
 func (app *app) toggleBranches() {
-	app.branchesOpen = !app.branchesOpen
-	app.branchQuery = ""
-	app.branchNav.open(slices.Index(app.cmpr.branches, app.cmpr.headBranch()))
+	app.branchQuery.Set("")
+	app.branchesOpen.Set(!app.branchesOpen.Peek())
 }
 
-func (app *app) branchList(ctx *ui.Context) {
-	theme := ctx.Theme()
-	rows := app.cmpr.branchRows(app.branchQuery, app.repo.Root)
-	nav := &app.branchNav
-	choose := func(b string) {
-		app.branchesOpen, app.refocus = false, "branch"
-		app.pickBranch(b)
+func (app *app) branchList() {
+	rows := func() []branchRow { return app.cmpr.branchRows(app.branchQuery.Get(), app.repo.Root) }
+	highlight := ui.NewSignal(app.cmpr.headBranch())
+	choose := func(row branchRow) {
+		app.branchesOpen.Set(false)
+		app.pickBranch(row.name)
+		app.changed()
 	}
 	openTree := func(tree string) {
-		app.branchesOpen = false
+		app.branchesOpen.Set(false)
 		app.openRepo(tree)
+		app.changed()
 	}
-	ui.Column(ctx).MinWidth(340).MaxWidth(560).FillWidth().Gap(theme.Space(1)).Children(func() {
-		in := searchField(ctx, &app.branchQuery, "Filter branches", func(k ui.TextKey) bool {
-			switch {
-			case k.Mods == 0 && nav.key(k.Key, len(rows)):
-				return true
-			case k.Key == ui.KeyEnter && nav.hi < len(rows):
-				row := rows[nav.hi]
-				if k.Mods == ui.Cmd && row.tree != "" {
-					openTree(row.tree)
-				} else if k.Mods == 0 {
-					choose(row.name)
-				}
-				return true
-			}
-			return false
-		})
-		app.takeFocus(in, "switch-branch")
-		if in.Changed() {
-			nav.open(0)
+	var list *ui.ListElement[branchRow, string]
+	field := searchField(app.branchQuery, "Filter branches", func(k ui.TextKey) bool {
+		names := make([]string, 0, len(app.cmpr.branches))
+		for _, row := range rows() {
+			names = append(names, row.name)
 		}
-		var items []ui.Element
-		ui.Scroll(ctx).MaxHeight(380).Children(func() {
-			_, items = nav.list(ctx, "Branches", func(addRow pickRow) {
-				for _, r := range rows {
-					if app.branchItem(ctx, addRow, r, openTree).Clicked() {
-						choose(r.name)
-					}
-				}
-			})
-			app.branchListNote(ctx, len(rows))
-		})
-		nav.activate(in, items)
+		if k.Mods == 0 && moveHighlight(list, names, highlight, k.Key) {
+			return true
+		}
+		index := slices.Index(names, highlight.Peek())
+		if k.Key != ui.KeyEnter || index < 0 {
+			return k.Key == ui.KeyEnter
+		}
+		row := rows()[index]
+		switch {
+		case k.Mods == ui.Cmd && row.tree != "":
+			openTree(row.tree)
+		case k.Mods == 0:
+			choose(row)
+		}
+		return true
 	})
+	field.OnChange(func() {
+		highlight.Set("")
+		if found := rows(); len(found) > 0 {
+			highlight.Set(found[0].name)
+		}
+	})
+	list = pickList(live(app, rows), func(row branchRow) string { return row.name }, highlight, choose, func(row branchRow, lr ui.ListRow) {
+		ui.Effect(func() {
+			if lr.Selected() {
+				field.ActiveDescendant(lr.Element())
+			}
+		})
+		app.branchItem(row, lr, openTree)
+	}).EstimatedRowHeight(branchRowHeight).KeepFocus().Style(style.MaxHeight(380), style.Shrink(1))
+	list.Label("Branches")
+	part(app, func() string { return app.cmpr.err }, func(err string) {
+		if err != "" {
+			errorText("Could not list the branches: " + err).Style(style.Padding(space(1.5), space(2)))
+		}
+	})
+	ui.Show(live(app, func() bool { return app.cmpr.err == "" && len(rows()) == 0 }), func() { noMatch("branches") })
 }
 
-func (app *app) branchItem(ctx *ui.Context, addRow pickRow, row branchRow, openTree func(string)) ui.Element {
-	theme := ctx.Theme()
-	var actions func()
-	if row.tree != "" {
-		actions = func() {
-			iconButton(ctx, worktreeIcon, "Open the worktree "+row.tree, "Open the worktree "+row.tree+" ("+app.platform.keyLabel("CmdOrCtrl+Enter")+")").OnClick(func() { openTree(row.tree) })
-		}
-	}
-	return addRow(ctx.Key(row.name), func() {
-		check := ui.Icon(ctx, checkIcon).FontSize(iconMenu).TextColor(theme.Accent)
-		if !row.chosen {
-			check.Invisible()
-		}
-		ui.Text(ctx, row.name).SingleLine().Shrink(1).Grow(1)
+func (app *app) branchItem(row branchRow, lr ui.ListRow, openTree func(string)) {
+	lr.Element().Label(row.label())
+	pickBody(func() {
+		ui.Icon(checkIcon).Style(style.FontSize(iconMenu), style.TextColor(style.Palette.Accent), style.Invisible(!row.chosen))
+		ui.Text(row.name).Style(style.SingleLine(true), style.Shrink(1), style.Grow(1))
 		if tag := row.tag(); tag != "" {
-			text := smallCaption(ctx, tag)
+			text := smallCaption(tag)
 			if !row.checkedOut {
 				text.Tooltip(row.tree)
 			}
 		}
-	}, actions).Label(row.label())
-}
-
-// branchListNote tells why the branch list shows no branches, or that git
-// could not list them.
-func (app *app) branchListNote(ctx *ui.Context, shown int) {
-	theme := ctx.Theme()
-	switch {
-	case app.cmpr.err != "":
-		errorText(ctx, "Could not list the branches: "+app.cmpr.err).Padding(theme.Space(1.5), theme.Space(2))
-	case shown == 0:
-		noMatch(ctx, "branches")
+	})
+	if row.tree == "" {
+		return
 	}
+	tip := "Open the worktree " + row.tree
+	ui.Row().Style(style.PaddingEnd(space(1)), style.Invisible(func() bool { return !lr.Selected() })).Children(func() {
+		iconButton(worktreeIcon, tip, tip+" ("+app.platform.keyLabel("CmdOrCtrl+Enter")+")").OnClick(func() { openTree(row.tree) })
+	})
 }
 
+// compareForm is what the Compare dialog holds.
 type compareForm struct {
-	open         bool
-	mode         int
-	branch, base string
-	from, to     string
+	open         *ui.Signal[bool]
+	mode         *ui.Signal[int]
+	branch, base *ui.Signal[string]
+	from, to     *ui.Signal[string]
 }
 
 const (
@@ -294,66 +322,75 @@ const (
 	compareRange
 )
 
-func (app *app) openCompare() {
-	form := &compareForm{open: true, mode: compareBranches, branch: app.cmpr.headBranch(), base: app.cmpr.base, to: "HEAD"}
-	if app.cmpr.rng != nil {
-		form.mode, form.from, form.to = compareRange, app.cmpr.rng.From, app.cmpr.rng.To
-	} else if base := app.cmpr.commitBase(); base != "" {
-		form.from = base
+func newCompareForm() *compareForm {
+	return &compareForm{
+		open: ui.NewSignal(false), mode: ui.NewSignal(compareBranches),
+		branch: ui.NewSignal(""), base: ui.NewSignal(""), from: ui.NewSignal(""), to: ui.NewSignal(""),
 	}
-	app.compareForm = form
 }
 
-func (app *app) compareModal(ctx *ui.Context) {
-	theme := ctx.Theme()
+func (app *app) openCompare() {
 	form := app.compareForm
-	if form == nil {
+	form.mode.Set(compareBranches)
+	form.branch.Set(app.cmpr.headBranch())
+	form.base.Set(app.cmpr.base)
+	form.from.Set("")
+	form.to.Set("HEAD")
+	if app.cmpr.rng != nil {
+		form.mode.Set(compareRange)
+		form.from.Set(app.cmpr.rng.From)
+		form.to.Set(app.cmpr.rng.To)
+	} else if base := app.cmpr.commitBase(); base != "" {
+		form.from.Set(base)
+	}
+	form.open.Set(true)
+}
+
+func (form *compareForm) valid() bool {
+	if form.mode.Get() == compareRange {
+		return strings.TrimSpace(form.from.Get()) != "" && strings.TrimSpace(form.to.Get()) != ""
+	}
+	branch, base := form.branch.Get(), form.base.Get()
+	return branch != "" && base != "" && branch != base
+}
+
+func (app *app) applyCompare() {
+	form := app.compareForm
+	if !form.valid() {
 		return
 	}
-	branchesOK := form.branch != "" && form.base != "" && form.branch != form.base
-	from, to := strings.TrimSpace(form.from), strings.TrimSpace(form.to)
-	rangeOK := from != "" && to != ""
-	apply := func() {
-		switch {
-		case form.mode == compareBranches && branchesOK:
-			form.open = false
-			app.compare(form.branch, form.base)
-		case form.mode == compareRange && rangeOK:
-			form.open = false
-			app.setRange(from, to)
-		}
+	form.open.Set(false)
+	if form.mode.Peek() == compareRange {
+		app.setRange(strings.TrimSpace(form.from.Peek()), strings.TrimSpace(form.to.Peek()))
+		return
 	}
-	ui.Modal(ctx, &form.open, func() {
-		ui.Column(ctx).Width(460).Gap(theme.Space(3)).Children(func() {
-			heading(ctx, "Compare")
-			ui.Segmented(ctx, &form.mode, "Branches", "Range").Label("Compare")
-			if form.mode == compareBranches {
-				caption(ctx, "Review the commits of a branch since it left its base. The branch does not have to be checked out.")
-				ui.Field(ctx, "Branch", func() {
-					app.takeFocus(ui.Combobox(ctx.Key("branch"), &form.branch, app.cmpr.branches).AutoFocus(), "compare")
-				})
-				base := ui.Field(ctx, "Base", func() {
-					ui.Combobox(ctx.Key("base"), &form.base, app.cmpr.branches)
-				})
-				if form.branch != "" && form.branch == form.base {
-					base.Error("Pick two different branches.")
+	app.compare(form.branch.Peek(), form.base.Peek())
+}
+
+func (app *app) compareModal() {
+	form, apply := app.compareForm, app.do(app.applyCompare)
+	ui.Dialog(form.open, func(panel ui.Element) {
+		panel.Label("Compare").Style(style.Width(460), style.Gap(space(3)))
+		heading("Compare")
+		ui.Segmented(form.mode, "Branches", "Range").Label("Compare")
+		ui.Show(func() bool { return form.mode.Get() == compareBranches }, func() {
+			branches := live(app, func() []string { return app.cmpr.branches })
+			caption("Review the commits of a branch since it left its base. The branch does not have to be checked out.")
+			ui.Field("Branch", func() { ui.Combobox(form.branch, branches).Key("branch").AutoFocus() })
+			ui.Field("Base", func() { ui.Combobox(form.base, branches).Key("base") }).Error(func() string {
+				if branch := form.branch.Get(); branch != "" && branch == form.base.Get() {
+					return "Pick two different branches."
 				}
-			} else {
-				caption(ctx, "Review the changes between two commits, branches or tags, as git diff from..to shows them.")
-				app.takeFocus(ui.TextInput(ctx.Key("from"), &form.from).Placeholder("From, e.g. main or abc1234").Label("From").AutoFocus().OnSubmit(apply), "compare")
-				ui.TextInput(ctx.Key("to"), &form.to).Placeholder("To, e.g. HEAD").Label("To").OnSubmit(apply)
-			}
-			ui.Row(ctx).Gap(theme.Space(2)).Justify(ui.End).Children(func() {
-				ui.Button(ctx, "Cancel").OnClick(func() { form.open = false })
-				ok := branchesOK
-				if form.mode == compareRange {
-					ok = rangeOK
-				}
-				ui.PrimaryButton(ctx, "Show changes").Disabled(!ok).OnClick(apply)
+				return ""
 			})
+		}, func() {
+			caption("Review the changes between two commits, branches or tags, as git diff from..to shows them.")
+			ui.TextInput(form.from).Placeholder("From, e.g. main or abc1234").OnSubmit(apply).Key("from").Label("From").AutoFocus()
+			ui.TextInput(form.to).Placeholder("To, e.g. HEAD").OnSubmit(apply).Key("to").Label("To")
+		})
+		ui.Row().Style(style.Gap(space(2)), style.Justify(style.End)).Children(func() {
+			ui.Button("Cancel").OnClick(func() { form.open.Set(false) })
+			ui.PrimaryButton("Show changes").Disabled(func() bool { return !form.valid() }).OnClick(apply)
 		})
 	})
-	if !form.open {
-		app.compareForm = nil
-	}
 }

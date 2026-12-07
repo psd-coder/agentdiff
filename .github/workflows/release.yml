@@ -55,6 +55,9 @@ jobs:
         if: matrix.name == 'Windows'
         run: sudo apt-get update && sudo apt-get install -y nsis
       - name: Build
+        env:
+          # Leaves the code for web views out of the Windows app. The other systems ignore it
+          GOFLAGS: -tags=mygo_nowebview
         run: go tool mygo build -platform "${{ matrix.platform }}"
       # Names without the version keep the releases/latest/download links in the README working
       - name: Name the files

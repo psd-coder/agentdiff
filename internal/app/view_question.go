@@ -4,8 +4,8 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
-	"github.com/egoist/mygo/ui/markdown"
 
 	"github.com/psd-coder/agentdiff/internal/review"
 )
@@ -89,183 +89,212 @@ func (app *app) targetLabel(parent, stepID string) string {
 	return label
 }
 
-func (app *app) questionPanel(ctx *ui.Context) {
-	theme := ctx.Theme()
-	rev := app.rev
+func (app *app) questionPanel() {
 	id := app.questionID()
-	walk := rev.Walk(id)
 	target := app.asking()
-	if walk != nil {
+	if walk := app.rev.Walk(id); walk != nil {
 		target = &askTarget{walk.Parent, walk.StepID}
 	}
-	panelFrame(ctx).Children(func() {
-		panelBar(ctx).Children(func() {
-			title := "New question"
-			if walk != nil {
-				title = rev.WalkTitle(walk)
+	title := live(app, func() string {
+		if walk := app.rev.Walk(id); walk != nil {
+			return app.rev.WalkTitle(walk)
+		}
+		return "New question"
+	})
+	panelFrame().Children(func() {
+		panelBar().Children(func() {
+			ui.Text(title).Style(style.FontWeight(style.Bold), style.SingleLine(true), style.Shrink(1), style.Grow(1)).Tooltip(title)
+			if id != "" {
+				app.cmdButton("question-log", id, "Log")
+				app.cmdButton("question-page", id, "Open as page")
 			}
-			ui.Text(ctx, title).Bold().SingleLine().Shrink(1).Grow(1).Tooltip(title)
-			if walk != nil {
-				app.cmdButton(ctx, "question-log", walk.ID, "Log")
-				app.cmdButton(ctx, "question-page", walk.ID, "Open as page")
-			}
-			app.cmdButton(ctx, "close-question", "", "Close")
+			app.cmdButton("close-question", "", "Close")
 		})
-		caption(ctx, "About: "+app.targetLabel(target.parent, target.stepID)).
-			SingleLine().Padding(theme.Space(1.5), theme.Space(3)).BorderWidth(0, 0, 1, 0).BorderColor(theme.Border)
-		ui.Scroll(ctx.Key("q-" + id)).TrackScroll(app.scrollOf("question:" + id)).Grow(1).FillWidth().Children(func() {
-			ui.Column(ctx).Gap(theme.Space(3.5)).Padding(theme.Space(3)).Children(func() {
-				if walk == nil {
-					app.earlierQuestions(ctx, target)
+		caption(live(app, func() string { return "About: " + app.targetLabel(target.parent, target.stepID) })).
+			Style(style.SingleLine(true), style.Padding(space(1.5), space(3)), style.BorderColor(style.Palette.Border), style.BorderWidth(0, 0, 1, 0))
+		ui.ScrollView().TrackScroll(app.scrollOf("question:"+id)).Style(style.Grow(1), style.MinHeight(0), style.Width(style.Fill)).Children(func() {
+			ui.Column().Style(style.Gap(space(3.5)), style.Padding(space(3))).Children(func() {
+				if id == "" {
+					app.earlierQuestions(*target)
 					return
 				}
-				turns := walk.Turns()
-				for i, turn := range turns {
-					if i > 0 {
-						ui.Divider(ctx.Key(fmt.Sprintf("d-%d", i)))
+				ui.For(live(app, func() []turnItem { return app.turnItems(id) }), func(item turnItem) int { return item.index }, func(item turnItem) {
+					if item.index > 0 {
+						ui.Divider()
 					}
-					app.turnView(ctx.Key(i), walk, turn, i == len(turns)-1)
-				}
+					ui.Column().Style(style.Gap(space(2))).Children(func() {
+						bubble(item.turn.Question)
+						if item.pending {
+							activityLine(app.activityOf(id))
+							return
+						}
+						app.answerView(item.turn)
+					})
+				})
 			})
 		})
-		app.questionComposer(ctx, walk, target)
-		if walk != nil {
-			panelFooter(ctx).Children(func() {
-				smallCaption(ctx, writtenBy(walk.Agent, walk.Model, walk.Generated)).Grow(1)
-				app.cmdButton(ctx, "delete-question", walk.ID, "Delete")
+		app.questionComposer(id, *target)
+		if id != "" {
+			panelFooter().Children(func() {
+				smallCaption(live(app, func() string {
+					walk := app.rev.Walk(id)
+					return writtenBy(walk.Agent, walk.Model, walk.Generated)
+				})).Style(style.Grow(1))
+				app.cmdButton("delete-question", id, "Delete")
 			})
 		}
 	})
+}
+
+// turnItem is a question of a conversation with its answer, which the
+// agent writes while pending.
+type turnItem struct {
+	index   int
+	turn    review.Turn
+	pending bool
+}
+
+func (app *app) turnItems(id string) []turnItem {
+	walk := app.rev.Walk(id)
+	turns := walk.Turns()
+	running := app.runner.run(app.rev, id) != nil
+	items := make([]turnItem, len(turns))
+	for i, turn := range turns {
+		items[i] = turnItem{i, turn, running && i == len(turns)-1}
+	}
+	return items
 }
 
 // earlierQuestions lists the questions asked before about the same
 // thing, for a new question.
-func (app *app) earlierQuestions(ctx *ui.Context, target *askTarget) {
-	theme := ctx.Theme()
-	var earlier []*review.Walk
-	for _, w := range app.rev.WalksOn(target.parent, target.stepID) {
-		if w.Question != "" {
-			earlier = append(earlier, w)
+func (app *app) earlierQuestions(target askTarget) {
+	read := func() []string {
+		var ids []string
+		for _, w := range app.rev.WalksOn(target.parent, target.stepID) {
+			if w.Question != "" {
+				ids = append(ids, w.ID)
+			}
 		}
+		return ids
 	}
-	if len(earlier) == 0 {
-		ui.Text(ctx, "Ask the review agent anything about this. The answer is a short walkthrough with the code that shows it, and you can ask follow-up questions in the same conversation.").TextColor(theme.TextMuted)
-		return
-	}
-	smallLabel(ctx, "Asked before")
-	for _, w := range earlier {
-		app.walkRow(ctx, w)
-	}
-}
-
-func (app *app) turnView(ctx *ui.Context, walk *review.Walk, turn review.Turn, last bool) {
-	theme := ctx.Theme()
-	ui.Column(ctx).Gap(theme.Space(2)).Children(func() {
-		bubble(ctx, turn.Question)
-		if run := app.runner.run(app.rev, walk.ID); run != nil && last {
-			activityLine(ctx, run.activity)
+	part(app, read, func(ids []string) {
+		if len(ids) == 0 {
+			ui.Text("Ask the review agent anything about this. The answer is a short walkthrough with the code that shows it, and you can ask follow-up questions in the same conversation.").Style(style.TextColor(style.Palette.TextMuted))
 			return
 		}
-		app.answerView(ctx, turn)
+		smallLabel("Asked before")
+		for _, id := range ids {
+			app.walkRow(id)
+		}
 	})
 }
 
-func (app *app) answerView(ctx *ui.Context, turn review.Turn) {
+func (app *app) answerView(turn review.Turn) {
 	switch {
 	case turn.Content != nil:
-		app.compactWalk(ctx, turn.Content)
+		app.compactWalk(turn.Content)
 	case turn.Markdown != "":
-		markdown.View(ctx, turn.Markdown, &app.md)
+		app.markdown(turn.Markdown)
 	}
 	if turn.Err != "" {
-		errorText(ctx, turn.Err)
+		errorText(turn.Err)
 	}
 }
 
 // compactWalk shows a walkthrough in a narrow place: its steps and its
 // sections without the buttons that lead deeper.
-func (app *app) compactWalk(ctx *ui.Context, walkthrough *review.Walkthrough) {
+func (app *app) compactWalk(walkthrough *review.Walkthrough) {
 	if walkthrough.Summary != "" {
-		ui.Text(ctx, walkthrough.Summary).Selectable()
+		ui.Text(walkthrough.Summary).Selectable()
 	}
 	for i, s := range walkthrough.Steps {
-		app.compactStep(ctx.Key(fmt.Sprintf("cs-%d", i)), fmt.Sprintf("%d. %s", i+1, s.Title), s)
+		app.compactStep(fmt.Sprintf("%d. %s", i+1, s.Title), s)
 	}
-	for si, sec := range walkthrough.Sections {
+	for _, sec := range walkthrough.Sections {
 		if sec.Title != "" {
-			leadText(ctx.Key(fmt.Sprintf("cp-%d", si)), sec.Title).Bold()
+			leadText(sec.Title).Style(style.FontWeight(style.Bold))
 		}
-		for i, it := range sec.Items {
-			app.compactStep(ctx.Key(fmt.Sprintf("cp-%d-%d", si, i)), it.Title, it)
+		for _, it := range sec.Items {
+			app.compactStep(it.Title, it)
 		}
 	}
 }
 
-func (app *app) compactStep(ctx *ui.Context, title string, step review.Step) {
-	theme := ctx.Theme()
-	ui.Column(ctx).Gap(theme.Space(1.5)).Children(func() {
+func (app *app) compactStep(title string, step review.Step) {
+	ui.Column().Style(style.Gap(space(1.5))).Children(func() {
 		if title != "" {
-			ui.Text(ctx, title).Bold()
+			ui.Text(title).Style(style.FontWeight(style.Bold))
 		}
 		if step.Text != "" {
-			markdown.View(ctx, step.Text, &app.md)
+			app.markdown(step.Text)
 		}
-		for ri, r := range step.Refs {
-			app.refView(ctx.Key(fmt.Sprintf("ref-%d", ri)), r, nil)
+		for _, r := range step.Refs {
+			app.refView(r, nil)
 		}
 	})
 }
 
-func (app *app) questionComposer(ctx *ui.Context, walk *review.Walk, target *askTarget) {
-	busy := walk != nil && app.busy(walk.ID)
-	placeholder := "What do you want to know?"
-	if walk != nil {
-		placeholder = "Follow-up question"
+// questionComposer asks a follow-up in the conversation of the walk id, or
+// a new question about target for an empty id.
+func (app *app) questionComposer(id string, target askTarget) {
+	placeholder := "Follow-up question"
+	if id == "" {
+		placeholder = "What do you want to know?"
 	}
+	busy := func() bool { return id != "" && app.busy(id) }
 	send := func(text string) bool {
 		switch {
-		case busy:
+		case busy():
 			return false
-		case walk == nil:
+		case id == "":
 			app.askQuestion(target.parent, target.stepID, text)
 		default:
-			app.askMore(app.rev, walk, text)
+			app.askMore(app.rev, app.rev.Walk(id), text)
 		}
 		return true
 	}
-	app.composer(ctx, app.questionDraftKey(walk, *target), placeholder, send, func(draft string, submit func()) {
-		if walk != nil {
-			app.cmdButton(ctx, "stop-walk", walk.ID, "Stop")
+	app.composer(app.questionDraftKey(app.rev.Walk(id), target), placeholder, send, func(draft *ui.Signal[string], submit func()) {
+		if id != "" {
+			app.cmdButton("stop-walk", id, "Stop")
 		}
-		ui.PrimaryButton(ctx, "Ask").Disabled(strings.TrimSpace(draft) == "" || busy).Tooltip("Ask (" + app.platform.keyLabel("CmdOrCtrl+Enter") + ")").OnClick(submit)
+		ui.PrimaryButton("Ask").Disabled(live(app, func() bool { return strings.TrimSpace(draft.Get()) == "" || busy() })).
+			Tooltip("Ask (" + app.platform.keyLabel("CmdOrCtrl+Enter") + ")").OnClick(submit)
 	})
 }
 
-// questionsList lists every question of the review, for the Comments
-// page.
-func (app *app) questionsList(ctx *ui.Context) {
-	theme := ctx.Theme()
-	questionCount := 0
+// questionItem is a question in the list of all questions.
+type questionItem struct {
+	id, about, question, meta string
+}
+
+func (app *app) questionItems() []questionItem {
+	var items []questionItem
 	for _, w := range app.rev.Walks {
 		if w.Question == "" {
 			continue
 		}
-		questionCount++
-		row := linkCard(ctx.Key("q-" + w.ID))
-		row.Children(func() {
-			ui.Text(ctx, "About: "+app.targetLabel(w.Parent, w.StepID)).FontSize(fontSmall).TextColor(theme.Accent).SingleLine()
-			ui.Text(ctx, w.Question).MaxLines(2)
-			meta := stamp(w.Generated)
-			if len(w.More) > 0 {
-				meta += fmt.Sprintf(", %d follow-ups", len(w.More))
-			}
-			smallCaption(ctx, meta)
-		})
-		if row.Clicked() {
-			app.openQuestion(w.ID)
+		meta := stamp(w.Generated)
+		if len(w.More) > 0 {
+			meta += fmt.Sprintf(", %d follow-ups", len(w.More))
 		}
+		items = append(items, questionItem{w.ID, "About: " + app.targetLabel(w.Parent, w.StepID), w.Question, meta})
 	}
-	if questionCount == 0 {
-		ui.Text(ctx, "No questions yet. Use Ask about this step, or the question box under a walkthrough.").TextColor(theme.TextMuted)
-	}
+	return items
+}
+
+// questionsList lists every question of the review, for the Comments
+// page.
+func (app *app) questionsList() {
+	part(app, app.questionItems, func(items []questionItem) {
+		for _, item := range items {
+			linkCard().OnClick(app.do(func() { app.openQuestion(item.id) })).Children(func() {
+				ui.Text(item.about).Style(style.FontSize(fontSmall), style.TextColor(style.Palette.Accent), style.SingleLine(true))
+				ui.Text(item.question).Style(style.MaxLines(2))
+				smallCaption(item.meta)
+			})
+		}
+		if len(items) == 0 {
+			ui.Text("No questions yet. Use Ask about this step, or the question box under a walkthrough.").Style(style.TextColor(style.Palette.TextMuted))
+		}
+	})
 }
