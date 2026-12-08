@@ -3180,6 +3180,89 @@ func TestStickyFileHeader(t *testing.T) {
 	snapshot(t, tt, "sticky-header")
 }
 
+// headerCorners tells whether the header under the badge has rounded
+// corners at its top and at its bottom. A rounded corner shortens the
+// column of pixels at the side of the header.
+func headerCorners(tt *ui.Tester, badge ui.Rect) (top, bottom bool) {
+	img := tt.Image()
+	middle := int(badge.Y + badge.H/2)
+	// From the page beside the card, past the card's border.
+	left := 285
+	for page := img.RGBAAt(left, middle); img.RGBAAt(left, middle) == page; left++ {
+	}
+	left++
+	reach := func(x, step int) int {
+		row := middle
+		for img.RGBAAt(x, row) == img.RGBAAt(x, middle) {
+			row += step
+		}
+		return row
+	}
+	return reach(left, -1) != reach(left+12, -1), reach(left, 1) != reach(left+12, 1)
+}
+
+// TestHeaderCorners scrolls through a card: its header is rounded at its
+// top until the page pins it, and at its bottom while the end of the card
+// pushes it away or the card is folded.
+func TestHeaderCorners(t *testing.T) {
+	app, tt, header := longFilePage(t)
+	check := func(when string, wantTop, wantBottom bool) {
+		t.Helper()
+		tt.Frame()
+		if top, bottom := headerCorners(tt, header()); top != wantTop || bottom != wantBottom {
+			t.Errorf("%s, rounded at the top %v and at the bottom %v; want %v and %v", when, top, bottom, wantTop, wantBottom)
+		}
+	}
+	check("before scrolling", true, false)
+	tt.Scroll(ui.Point{X: 650, Y: 400}, 0, 1000)
+	tt.Advance(time.Second)
+	pinned := header()
+	check("pinned", false, false)
+	tt.Scroll(ui.Point{X: 650, Y: 400}, 0, 4900)
+	tt.Advance(time.Second)
+	for range 100 {
+		if header().Y < pinned.Y {
+			break
+		}
+		tt.Scroll(ui.Point{X: 650, Y: 400}, 0, 5)
+		tt.Advance(100 * time.Millisecond)
+	}
+	if at := header(); at.Y >= pinned.Y || at.H != pinned.H {
+		t.Fatalf("header of long.txt at %v, pinned at %v", at, pinned)
+	}
+	check("pushed", false, true)
+	tt.Scroll(ui.Point{X: 650, Y: 400}, 0, -10000)
+	tt.Advance(time.Second)
+	check("scrolled back", true, false)
+	app.runOn("mark-viewed", "long.txt")
+	check("folded", true, true)
+}
+
+// TestCardPageKeepsItsPlace leaves the page of all files for the Overview:
+// Back shows the files where they were.
+func TestCardPageKeepsItsPlace(t *testing.T) {
+	app, tt, _ := longFilePage(t)
+	place := func() float32 {
+		t.Helper()
+		next, ok := tt.Find("modified")
+		if !ok {
+			t.Fatalf("texts %q", tt.Texts())
+		}
+		return next.Y
+	}
+	start := place()
+	tt.Scroll(ui.Point{X: 650, Y: 400}, 0, 5800)
+	tt.Advance(time.Second)
+	left := place()
+	app.goTo(overview)
+	tt.Frame()
+	app.goBack()
+	tt.Advance(time.Second)
+	if back := place(); back != left || back == start {
+		t.Errorf("header of more.txt at %v, at %v before, at %v at first", back, left, start)
+	}
+}
+
 // TestPushPinnedHeader scrolls past the end of a card: the next card
 // pushes its pinned header away, with the gap between the cards kept.
 func TestPushPinnedHeader(t *testing.T) {
