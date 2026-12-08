@@ -86,7 +86,7 @@ func (app *app) beside(side func() sideKey) {
 
 func (app *app) threadOpen() bool {
 	id := app.threadID()
-	return id != "" && app.rev.Thread(id) != nil
+	return id != "" && app.rev.Get().Thread(id) != nil
 }
 
 // panelKey is what the thread or question panel shows, of which review.
@@ -96,7 +96,7 @@ type panelKey struct {
 }
 
 func (app *app) sidePanel() {
-	ui.DynamicOn(live(app, func() panelKey { return panelKey{app.rev, app.panel.Get()} }), func(key panelKey) {
+	ui.DynamicOn(live(app, func() panelKey { return panelKey{app.rev.Get(), app.panel.Get()} }), func(key panelKey) {
 		switch panel := key.panel.(type) {
 		case panelThread:
 			if thread := key.rev.Thread(string(panel)); thread != nil {
@@ -303,7 +303,7 @@ func (app *app) scopeMark(scope gitx.Scope) {
 		unseen   bool
 	}
 	read := func() marks {
-		rev := app.reviews.Kept(app.repo.Get().Root, scope)
+		rev := app.reviews.Get().Kept(app.repo.Get().Root, scope)
 		if rev == nil {
 			return marks{}
 		}
@@ -477,7 +477,7 @@ func (app *app) reviewNav() {
 		ui.SidebarItem(page{kind: kindAll}.String(), filesIcon, "All files diff").Tooltip(tip("All files diff", "go-all"))
 		threads := page{kind: kindThreads}
 		ui.SidebarItem(threads.String(), messageIcon, "Questions & comments").Tooltip(tip("Questions & comments", "go-threads")).Children(func() {
-			end(threads, func() { countBadge(live(app, func() int { return len(app.rev.Threads) })) })
+			end(threads, func() { countBadge(live(app, func() int { return len(app.rev.Get().Threads) })) })
 		})
 		feedback := page{kind: kindFeedback}
 		ui.SidebarItem(feedback.String(), sendIcon, "Feedback").Tooltip(tip("Feedback", "go-feedback")).Children(func() {
@@ -487,7 +487,7 @@ func (app *app) reviewNav() {
 }
 
 func (app *app) feedbackCount() int {
-	return len(review.ExportedThreads(app.rev, review.ExportOptions{}))
+	return len(review.ExportedThreads(app.rev.Get(), review.ExportOptions{}))
 }
 
 // walkItem is a walk in the sidebar, indented under the one it goes
@@ -503,11 +503,11 @@ func (app *app) walkItems() []walkItem {
 	var items []walkItem
 	var under func(parent string, depth int)
 	under = func(parent string, depth int) {
-		for _, w := range app.rev.Walks {
+		for _, w := range app.rev.Get().Walks {
 			if w.Parent != parent || w.Question != "" {
 				continue
 			}
-			items = append(items, walkItem{w.ID, app.rev.WalkTitle(w), depth})
+			items = append(items, walkItem{w.ID, app.rev.Get().WalkTitle(w), depth})
 			if depth < 8 {
 				under(w.ID, depth+1)
 			}
@@ -566,7 +566,7 @@ func (app *app) fileItems(group string) []fileItem {
 	if group == "" {
 		files = app.fileNames()
 	}
-	threads := app.rev.ThreadCounts()
+	threads := app.rev.Get().ThreadCounts()
 	var items []fileItem
 	for _, f := range files {
 		if !app.listed(f) {
@@ -580,7 +580,7 @@ func (app *app) fileItems(group string) []fileItem {
 }
 
 func (app *app) fileItem(file string, threads map[string]int) fileItem {
-	item := fileItem{path: file, threads: threads[file], viewed: app.rev.Viewed[file]}
+	item := fileItem{path: file, threads: threads[file], viewed: app.rev.Get().Viewed[file]}
 	if diff := app.loaded.Get().diffs[file]; diff != nil {
 		item.additions, item.deletions = diff.change.Additions, diff.change.Deletions
 	}
@@ -718,7 +718,7 @@ type mainKey struct {
 
 func (app *app) main() {
 	ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
-		ui.DynamicOn(live(app, func() mainKey { return mainKey{app.rev, app.page(), app.loaded.Get().loadErr} }), func(key mainKey) {
+		ui.DynamicOn(live(app, func() mainKey { return mainKey{app.rev.Get(), app.page(), app.loaded.Get().loadErr} }), func(key mainKey) {
 			if key.loadErr != "" {
 				errorState("Could not read the changes", key.loadErr)
 				return

@@ -47,7 +47,7 @@ func TestCodeInAnAnswerOpensTheDiff(t *testing.T) {
 	loaded := app.loaded.Get()
 	app.loaded.Set(newPerLoad())
 	step := review.Step{Title: "Keys", Text: "See `cache.go:6` and `other.go:1`."}
-	app.rev.Overview = &review.Overview{ID: "ov", Agent: agent.Claude, Generated: time.Now(), Walk: &review.Walkthrough{Summary: "s", Steps: []review.Step{step}}}
+	app.rev.Get().Overview = &review.Overview{ID: "ov", Agent: agent.Claude, Generated: time.Now(), Walk: &review.Walkthrough{Summary: "s", Steps: []review.Step{step}}}
 	tt := ui.NewTester(app.view, 1300, 800)
 	tt.Frame()
 	var at ui.Rect

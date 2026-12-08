@@ -54,8 +54,8 @@ func TestRepoPromptFilesGoBeforeTheSettings(t *testing.T) {
 		t.Errorf("the overview does not name the prompt files it uses: %q", tt.Texts())
 	}
 
-	app.deeper(parentOf(app.rev, ""), stepAt(app.rev, "", 0))
-	walk := app.rev.Walks[0]
+	app.deeper(parentOf(app.rev.Get(), ""), stepAt(app.rev.Get(), "", 0))
+	walk := app.rev.Get().Walks[0]
 	pump(t, app, "the deeper walkthrough", func() bool { return !app.busy(walk.ID) })
 	if prompt := fake.last().Prompt; !strings.Contains(prompt, "Deeper from the settings.") {
 		t.Errorf("a blank deeper.md does not leave the prompt of the settings:\n%s", prompt)
@@ -143,11 +143,11 @@ func TestPromptsTabShowsTheTextOfABlock(t *testing.T) {
 
 func TestSectionItemKeepsTheThreadOfItsChecklistQuestion(t *testing.T) {
 	app := newTestApp(t)
-	app.rev.Overview = &review.Overview{ID: "ov", Agent: agent.Claude, Generated: time.Now(), Walk: &review.Walkthrough{
+	app.rev.Get().Overview = &review.Overview{ID: "ov", Agent: agent.Claude, Generated: time.Now(), Walk: &review.Walkthrough{
 		Summary:  "s",
 		Sections: []review.Section{{Title: "Checklist", Items: []review.Step{{ID: "s1", Title: "What data changes?", Text: "None."}}}},
 	}}
-	th := app.rev.AddThread(review.Anchor{Kind: review.AnchorSection, Section: "Checklist › What data changes?"})
+	th := app.rev.Get().AddThread(review.Anchor{Kind: review.AnchorSection, Section: "Checklist › What data changes?"})
 	th.Messages = []review.Message{{Role: review.RoleUser, Text: "Check the cache", Time: time.Now()}}
 	tt := ui.NewTester(app.view, 1300, 1000)
 	tt.Frame()
@@ -195,7 +195,7 @@ func TestOverviewNamesThePromptItWasWrittenWith(t *testing.T) {
 	app.cfg.Update(func(cfg *store.Config) { cfg.Prompts = nil })
 	generate("Add a section \"Checklist\"", ", with the default prompt")
 
-	app.rev.Overview.Prompt = ""
+	app.rev.Get().Overview.Prompt = ""
 	app.changed()
 	tt.Frame()
 	byline := tt.Texts()[slices.IndexFunc(tt.Texts(), func(s string) bool { return strings.HasPrefix(s, "By Claude Code, ") })]

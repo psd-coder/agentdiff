@@ -38,13 +38,13 @@ func (app *app) forwardPage() (page, bool) {
 func (app *app) pageGone(page page) bool {
 	switch page.kind {
 	case kindOverview:
-		return page.key != "" && app.rev.OverviewOf(page.key) == nil
+		return page.key != "" && app.rev.Get().OverviewOf(page.key) == nil
 	case kindWalk:
-		return app.rev.Walk(page.key) == nil
+		return app.rev.Get().Walk(page.key) == nil
 	case kindFile:
 		return app.loaded.Get().diffs[page.key] == nil
 	case kindArchived:
-		return app.reviews.Find(page.key) == nil
+		return app.reviews.Get().Find(page.key) == nil
 	case kindGroup:
 		_, found := app.groupIndex(page.key)
 		return !found
@@ -101,7 +101,7 @@ func (app *app) scrollOf(key string) *ui.ScrollState {
 func (app *app) pageLabel(page page) string {
 	switch page.kind {
 	case kindOverview:
-		if ov := app.rev.OverviewOf(page.key); ov != nil && ov != app.rev.Overview {
+		if ov := app.rev.Get().OverviewOf(page.key); ov != nil && ov != app.rev.Get().Overview {
 			return fmt.Sprintf("Overview v%d", ov.Version)
 		}
 		return "Overview"
@@ -114,8 +114,8 @@ func (app *app) pageLabel(page page) string {
 	case kindArchived:
 		return "Earlier review"
 	case kindWalk:
-		if walk := app.rev.Walk(page.key); walk != nil {
-			return excerpt(app.rev.WalkTitle(walk), 48)
+		if walk := app.rev.Get().Walk(page.key); walk != nil {
+			return excerpt(app.rev.Get().WalkTitle(walk), 48)
 		}
 	case kindFile:
 		return path.Base(page.key)

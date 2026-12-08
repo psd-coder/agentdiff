@@ -278,13 +278,13 @@ const (
 	overviewStale
 )
 
-func (app *app) freshness() freshness { return app.freshnessOf(app.rev.Overview) }
+func (app *app) freshness() freshness { return app.freshnessOf(app.rev.Get().Overview) }
 
 // freshnessOf is the freshness of a version of the overview. Only the
 // latest one has a run that writes it.
 func (app *app) freshnessOf(ov *review.Overview) freshness {
 	switch {
-	case !ov.Done() || app.loader.firstLoad() || ov.PatchID != "" && !app.loaded.Get().patchKnown || ov == app.rev.Overview && app.busy(review.TargetOverview):
+	case !ov.Done() || app.loader.firstLoad() || ov.PatchID != "" && !app.loaded.Get().patchKnown || ov == app.rev.Get().Overview && app.busy(review.TargetOverview):
 		return freshnessUnknown
 	case ov.Stale(app.loaded.Get().fp.Patch, app.fileNames()):
 		return overviewStale

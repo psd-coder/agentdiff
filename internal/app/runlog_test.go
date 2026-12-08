@@ -55,8 +55,8 @@ func TestRunFileOfReplacedReview(t *testing.T) {
 		app.createRunFile(rec, rev, "/repo", scope, info)
 	}
 
-	old := app.reviews.Of("/repo", scope)
-	fresh, err := app.reviews.StartOver("/repo", scope)
+	old := app.reviews.Get().Of("/repo", scope)
+	fresh, err := app.reviews.Get().StartOver("/repo", scope)
 	if err != nil {
 		t.Fatal(err)
 	}

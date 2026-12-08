@@ -3,6 +3,7 @@ package app
 import (
 	"cmp"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/egoist/mygo/style"
@@ -286,7 +287,7 @@ func (app *app) layoutSwitch() {
 func (app *app) fileThreads(file string) {
 	read := func() []string {
 		var ids []string
-		for _, th := range app.rev.ThreadsOn(file) {
+		for _, th := range app.rev.Get().ThreadsOn(file) {
 			if th.Anchor.Kind == review.AnchorFile && (len(th.Messages) > 0 || th.ID == app.threadID()) {
 				ids = append(ids, th.ID)
 			}
@@ -357,21 +358,20 @@ func (app *app) diffView(diff *fileDiff, body bodyModel, fit bool) {
 	state.RenderAnnotation = func(an editor.DiffAnnotation) {
 		ui.Column().Style(style.Padding(space(1), space(3))).Children(func() { app.threadCard(an.Key.(string)) })
 	}
-	state.Theme, state.Annotations = app.codeColors.Peek(), app.annotations(file)
+	ui.Watch(app.codeColors.Get, func(colors, _ *editor.Theme) {
+		state.Theme = colors
+		state.Refresh()
+	})
+	ui.WatchFunc(func() []editor.DiffAnnotation { return app.annotations(file) }, func(now, _ []editor.DiffAnnotation) {
+		state.Annotations = now
+		state.Refresh()
+	}, slices.Equal)
 	view := editor.DiffView(state).Style(style.Width(style.Fill)).ObserveInput(func(ev ui.InputEvent) {
 		if ev.Kind == ui.InputPointerUp || ev.Kind == ui.InputKeyUp {
 			app.keepSplit(state.SplitPercent)
 			// A click that clears the selection does not report it.
 			readSelection()
 		}
-	})
-	ui.Watch(app.codeColors.Get, func(colors, _ *editor.Theme) {
-		state.Theme = colors
-		state.Refresh()
-	})
-	ui.Watch(live(app, func() string { return fmt.Sprint(app.annotations(file)) }), func(_, _ string) {
-		state.Annotations = app.annotations(file)
-		state.Refresh()
 	})
 	if fit {
 		return
@@ -389,7 +389,7 @@ func (app *app) diffView(diff *fileDiff, body bodyModel, fit bool) {
 // annotations are the cards of the threads on lines of the file.
 func (app *app) annotations(file string) []editor.DiffAnnotation {
 	var out []editor.DiffAnnotation
-	for _, th := range app.rev.ThreadsOn(file) {
+	for _, th := range app.rev.Get().ThreadsOn(file) {
 		if th.Anchor.Kind != review.AnchorLines || (len(th.Messages) == 0 && th.ID != app.threadID()) {
 			continue
 		}
@@ -425,7 +425,7 @@ type cardModel struct {
 // in the panel.
 func (app *app) threadCard(id string) {
 	read := func() cardModel {
-		th := app.rev.Thread(id)
+		th := app.rev.Get().Thread(id)
 		if th == nil {
 			return cardModel{}
 		}

@@ -112,7 +112,7 @@ func (targetSet *targets) forget(rev *review.Review) {
 // review on screen, the walk on the page or in the side panel, or the
 // thread in the side panel, while AgentDiff is the active app.
 func (app *app) onScreen(rev *review.Review, target string) bool {
-	if rev != app.rev || app.inactive.Get() {
+	if rev != app.rev.Get() || app.inactive.Get() {
 		return false
 	}
 	return target == review.TargetOverview || app.page() == (page{kindWalk, target}) ||
@@ -123,13 +123,13 @@ func (app *app) onScreen(rev *review.Review, target string) bool {
 // calls it in every frame, so a page that opens in any way clears its
 // mark.
 func (app *app) markSeen() {
-	if app.rev == nil || app.inactive.Get() {
+	if app.rev.Get() == nil || app.inactive.Get() {
 		return
 	}
-	app.targets.seen(app.rev, review.TargetOverview)
+	app.targets.seen(app.rev.Get(), review.TargetOverview)
 	if app.page().kind == kindWalk {
-		app.targets.seen(app.rev, app.page().key)
+		app.targets.seen(app.rev.Get(), app.page().key)
 	}
-	app.targets.seen(app.rev, app.questionID())
-	app.targets.seen(app.rev, app.threadID())
+	app.targets.seen(app.rev.Get(), app.questionID())
+	app.targets.seen(app.rev.Get(), app.threadID())
 }

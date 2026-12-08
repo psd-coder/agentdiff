@@ -28,7 +28,7 @@ func writeOverview(t *testing.T, app *app, fake *fakeAgent, session, answer stri
 	fake.answer(session, answer)
 	app.regenerate("")
 	pump(t, app, "the overview", func() bool { return !app.busy(store.TargetOverview) })
-	return app.rev.Overview
+	return app.rev.Get().Overview
 }
 
 func TestRegenerateKeepsTheEarlierVersion(t *testing.T) {
@@ -39,15 +39,15 @@ func TestRegenerateKeepsTheEarlierVersion(t *testing.T) {
 	fake := newFakeAgent(t, app)
 	first := writeOverview(t, app, fake, "v1", overviewAnswer("First summary.", "Keys", "Cache"))
 	app.deeper(first.ID, first.Walk.Steps[0].ID)
-	deeper := app.rev.Walks[0]
+	deeper := app.rev.Get().Walks[0]
 	pump(t, app, "the deeper walkthrough", func() bool { return !app.busy(deeper.ID) })
 
 	second := writeOverview(t, app, fake, "v2", overviewAnswer("Second summary.", "Handler"))
-	if second == first || second.Version != 2 || len(app.rev.Previous) != 1 || app.rev.Previous[0] != first {
-		t.Fatalf("latest v%d, earlier versions %v", second.Version, app.rev.Previous)
+	if second == first || second.Version != 2 || len(app.rev.Get().Previous) != 1 || app.rev.Get().Previous[0] != first {
+		t.Fatalf("latest v%d, earlier versions %v", second.Version, app.rev.Get().Previous)
 	}
-	if app.rev.Walk(deeper.ID) == nil || app.rev.VersionOf(deeper.ID) != first.ID {
-		t.Fatalf("the deeper walkthrough of v1 is gone or moved: %+v", app.rev.Walks)
+	if app.rev.Get().Walk(deeper.ID) == nil || app.rev.Get().VersionOf(deeper.ID) != first.ID {
+		t.Fatalf("the deeper walkthrough of v1 is gone or moved: %+v", app.rev.Get().Walks)
 	}
 
 	tt := ui.NewTester(app.view, 1300, 1000)
@@ -95,11 +95,11 @@ func TestDeleteVersion(t *testing.T) {
 	app.cfg.Update(func(cfg *store.Config) { cfg.DeeperAhead = false })
 	fake := newFakeAgent(t, app)
 	first := writeOverview(t, app, fake, "v1", overviewAnswer("First summary.", "Keys"))
-	deeper := app.rev.AddWalk(first.ID, first.Walk.Steps[0].ID, "")
-	under := app.rev.AddWalk(deeper.ID, "", "Why?")
+	deeper := app.rev.Get().AddWalk(first.ID, first.Walk.Steps[0].ID, "")
+	under := app.rev.Get().AddWalk(deeper.ID, "", "Why?")
 	second := writeOverview(t, app, fake, "v2", overviewAnswer("Second summary.", "Handler"))
-	kept := app.rev.AddWalk(second.ID, second.Walk.Steps[0].ID, "")
-	thread := app.rev.AddThread(review.Anchor{Kind: review.AnchorGeneral})
+	kept := app.rev.Get().AddWalk(second.ID, second.Walk.Steps[0].ID, "")
+	thread := app.rev.Get().AddThread(review.Anchor{Kind: review.AnchorGeneral})
 
 	app.goTo(page{kindOverview, first.ID})
 	if app.applies(app.cmd("delete-overview-version"), second.ID) {
@@ -113,10 +113,10 @@ func TestDeleteVersion(t *testing.T) {
 	}
 	app.runOn("delete-overview-version", target)
 	confirmed()
-	if app.rev.OverviewOf(first.ID) != nil || app.rev.Walk(deeper.ID) != nil || app.rev.Walk(under.ID) != nil {
-		t.Errorf("v1 or its walks stayed: earlier %v, walks %+v", app.rev.Previous, app.rev.Walks)
+	if app.rev.Get().OverviewOf(first.ID) != nil || app.rev.Get().Walk(deeper.ID) != nil || app.rev.Get().Walk(under.ID) != nil {
+		t.Errorf("v1 or its walks stayed: earlier %v, walks %+v", app.rev.Get().Previous, app.rev.Get().Walks)
 	}
-	if app.rev.Walk(kept.ID) == nil || app.rev.Thread(thread.ID) == nil || app.rev.Overview != second {
+	if app.rev.Get().Walk(kept.ID) == nil || app.rev.Get().Thread(thread.ID) == nil || app.rev.Get().Overview != second {
 		t.Error("deleting v1 took the latest version, its walk or a thread")
 	}
 	if app.page() != overview {
@@ -133,7 +133,7 @@ func TestStopWriteAheadOfAnEarlierVersion(t *testing.T) {
 	app.generateOverview()
 	fake.hold()
 	pump(t, app, "the overview", func() bool { return !app.busy(store.TargetOverview) })
-	first := app.rev.Overview
+	first := app.rev.Get().Overview
 	ahead := app.aheadOf(first.ID)
 	if len(ahead) != 2 {
 		t.Fatalf("write-ahead of v1 = %v", ahead)
@@ -164,7 +164,7 @@ func TestStopWriteAheadOfAnEarlierVersion(t *testing.T) {
 		t.Errorf("write-ahead of v1 after Stop = %v", app.aheadOf(first.ID))
 	}
 	for _, id := range ahead {
-		if app.rev.Walk(id) != nil {
+		if app.rev.Get().Walk(id) != nil {
 			t.Errorf("the stopped walk %s without an answer stayed", id)
 		}
 	}
@@ -176,17 +176,17 @@ func TestRegenerateWalkStopsTheRunsUnderIt(t *testing.T) {
 	app.cfg.Update(func(cfg *store.Config) { cfg.DeeperAhead = false })
 	fake := newFakeAgent(t, app)
 	first := writeOverview(t, app, fake, "v1", overviewAnswer("First summary.", "Keys"))
-	deeper := app.rev.AddWalk(first.ID, first.Walk.Steps[0].ID, "")
+	deeper := app.rev.Get().AddWalk(first.ID, first.Walk.Steps[0].ID, "")
 	deeper.Content = &review.Walkthrough{Steps: []review.Step{{ID: "inner", Title: "Inner"}}}
-	child := app.rev.AddWalk(deeper.ID, "inner", "")
+	child := app.rev.Get().AddWalk(deeper.ID, "inner", "")
 	child.Content = &review.Walkthrough{Steps: []review.Step{{ID: "deep", Title: "Deep"}}}
-	grandchild := app.rev.AddWalk(child.ID, "deep", "")
+	grandchild := app.rev.Get().AddWalk(child.ID, "deep", "")
 	fake.hold()
-	app.runWalk(app.rev, grandchild)
+	app.runWalk(app.rev.Get(), grandchild)
 	app.askAbout(deeper.ID, "inner")
 	app.askConfirm = func(_, _, _ string, fn func()) { fn() }
 	app.regenerate(deeper.ID)
-	if app.runner.run(app.rev, grandchild.ID) != nil {
+	if app.runner.run(app.rev.Get(), grandchild.ID) != nil {
 		t.Error("the run of a walk two levels under the regenerated one goes on")
 	}
 	if app.questionOpen() {
@@ -249,7 +249,7 @@ func TestOverviewLogShowsTheRunsOfTheVersion(t *testing.T) {
 
 	shown := func() []string {
 		var sessions []string
-		for _, r := range app.logsOf(app.rev) {
+		for _, r := range app.logsOf(app.rev.Get()) {
 			if app.inLog(r) {
 				sessions = append(sessions, r.info.Started.Format("15:04:05.000000"))
 			}
@@ -257,7 +257,7 @@ func TestOverviewLogShowsTheRunsOfTheVersion(t *testing.T) {
 		return sessions
 	}
 	// The newest run first.
-	runs := app.logsOf(app.rev)
+	runs := app.logsOf(app.rev.Get())
 	if len(runs) != 4 {
 		t.Fatalf("runs = %d", len(runs))
 	}

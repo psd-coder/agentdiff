@@ -73,7 +73,7 @@ type stepLinks struct {
 
 func (app *app) stepLinks(parent, step string) stepLinks {
 	var links stepLinks
-	for _, w := range app.rev.WalksOn(parent, step) {
+	for _, w := range app.rev.Get().WalksOn(parent, step) {
 		if w.Question == "" && links.deeper == "" {
 			links.deeper = w.ID
 		} else {
@@ -119,7 +119,7 @@ func (app *app) stepCard(parent string, index int, step review.Step) {
 // walkRow links to a walk from the page above it.
 func (app *app) walkRow(id string) {
 	linkRow().Style(style.Padding(space(2), space(3)), style.Gap(space(2)), style.Align(style.Center)).OnClick(app.do(func() {
-		if app.rev.Walk(id).Question != "" {
+		if app.rev.Get().Walk(id).Question != "" {
 			app.openQuestion(id)
 		} else {
 			app.goTo(page{kindWalk, id})
@@ -127,8 +127,8 @@ func (app *app) walkRow(id string) {
 	})).Children(func() {
 		ui.Text("›").Style(style.TextColor(style.Palette.Accent))
 		ui.Text(live(app, func() string {
-			if walk := app.rev.Walk(id); walk != nil {
-				return app.rev.WalkTitle(walk)
+			if walk := app.rev.Get().Walk(id); walk != nil {
+				return app.rev.Get().WalkTitle(walk)
 			}
 			return ""
 		})).Style(style.SingleLine(true), style.Shrink(1), style.Grow(1))
@@ -141,8 +141,8 @@ func (app *app) walkRow(id string) {
 // of the overview, this is the section title and the item title.
 func (app *app) pathLabel(parent string, titles ...string) string {
 	var parts []string
-	for _, w := range app.rev.WalkPath(parent) {
-		parts = append(parts, app.rev.WalkTitle(w))
+	for _, w := range app.rev.Get().WalkPath(parent) {
+		parts = append(parts, app.rev.Get().WalkTitle(w))
 	}
 	return strings.Join(append(parts, titles...), " › ")
 }
@@ -456,9 +456,9 @@ type crumb struct {
 func (app *app) crumbs(id string) []crumb {
 	version := app.versionPage(app.versionOn(page{kindWalk, id}))
 	crumbs := []crumb{{app.pageLabel(version), version}}
-	path := app.rev.WalkPath(id)
+	path := app.rev.Get().WalkPath(id)
 	for _, w := range path[:len(path)-1] {
-		crumbs = append(crumbs, crumb{app.rev.WalkTitle(w), page{kindWalk, w.ID}})
+		crumbs = append(crumbs, crumb{app.rev.Get().WalkTitle(w), page{kindWalk, w.ID}})
 	}
 	return crumbs
 }
@@ -471,9 +471,9 @@ type walkBody struct {
 }
 
 func (app *app) walkBody(id string) walkBody {
-	walk := app.rev.Walk(id)
+	walk := app.rev.Get().Walk(id)
 	switch {
-	case app.runner.run(app.rev, id) != nil && len(walk.More) == 0:
+	case app.runner.run(app.rev.Get(), id) != nil && len(walk.More) == 0:
 		return walkBody{running: true}
 	case app.state(id).status == targetQueued:
 		return walkBody{queued: true}
@@ -482,8 +482,8 @@ func (app *app) walkBody(id string) walkBody {
 }
 
 func (app *app) walkPage(id string) {
-	title := live(app, func() string { return app.rev.WalkTitle(app.rev.Walk(id)) })
-	running := func() bool { return app.runner.run(app.rev, id) != nil }
+	title := live(app, func() string { return app.rev.Get().WalkTitle(app.rev.Get().Walk(id)) })
+	running := func() bool { return app.runner.run(app.rev.Get(), id) != nil }
 	app.pageScroll(page{kindWalk, id}).Style(style.Grow(1), style.MinHeight(0), style.Width(style.Fill)).Children(func() {
 		pageColumn().Style(style.Gap(space(4))).Children(func() {
 			ui.Row().Style(style.Gap(space(1.5)), style.Align(style.Center), style.Wrap(true)).Children(func() {
@@ -501,15 +501,15 @@ func (app *app) walkPage(id string) {
 				app.moreButton(id, "regenerate-walk", "walk-log", "", "delete-walk")
 			})
 			app.noteLine(func() string {
-				walk := app.rev.Walk(id)
-				if step, ok := app.rev.StepOf(walk); ok && walk.Question != "" {
+				walk := app.rev.Get().Walk(id)
+				if step, ok := app.rev.Get().StepOf(walk); ok && walk.Question != "" {
 					return "About the step: " + step.Title
 				}
 				return ""
 			})
 			app.staleBanner(func() *review.Overview { return app.versionOn(page{kindWalk, id}) })
 			part(app, func() walkBody { return app.walkBody(id) }, func(body walkBody) { app.showWalk(id, body) })
-			part(app, func() []review.Turn { return slices.Clone(app.rev.Walk(id).More) }, func(turns []review.Turn) {
+			part(app, func() []review.Turn { return slices.Clone(app.rev.Get().Walk(id).More) }, func(turns []review.Turn) {
 				for i, turn := range turns {
 					outlineCard().Style(style.Gap(space(2.5))).Children(func() {
 						cardTitle("Follow-up: " + turn.Question)
@@ -518,21 +518,21 @@ func (app *app) walkPage(id string) {
 					})
 				}
 			})
-			ui.Show(live(app, func() bool { return app.rev.Walk(id).Question != "" && !app.state(id).busy() }), func() {
+			ui.Show(live(app, func() bool { return app.rev.Get().Walk(id).Question != "" && !app.state(id).busy() }), func() {
 				ui.Button("Ask a follow-up").Tooltip("Continue this conversation in the side panel").OnClick(app.do(func() { app.openQuestion(id) }))
 			})
 			part(app, func() string {
 				if running() {
 					return ""
 				}
-				return app.rev.Walk(id).Err
+				return app.rev.Get().Walk(id).Err
 			}, func(err string) {
 				if err != "" {
 					failureBox(err)
 				}
 			})
 			app.noteLine(func() string {
-				walk := app.rev.Walk(id)
+				walk := app.rev.Get().Walk(id)
 				if running() || walk.Agent == "" {
 					return ""
 				}
@@ -560,7 +560,7 @@ func (app *app) showWalk(id string, body walkBody) {
 		ui.Row().Style(style.Gap(space(1.5)), style.Align(style.Center)).Children(func() {
 			smallSpinner()
 			caption(fmt.Sprintf("Waiting: the app writes %d walkthroughs at a time.", maxAhead))
-			ui.Button("Start now").OnClick(app.do(func() { app.runner.startNow(app.rev, id) }))
+			ui.Button("Start now").OnClick(app.do(func() { app.runner.startNow(app.rev.Get(), id) }))
 		})
 	case body.content != nil:
 		app.walkthrough(id, body.content)

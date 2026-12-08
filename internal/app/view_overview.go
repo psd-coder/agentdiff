@@ -27,7 +27,7 @@ func (app *app) staleBanner(version func() *review.Overview) {
 			return stale{}
 		}
 		out := stale{text: staleText(ov.Drift(app.loaded.Get().fp.Files))}
-		if ov == app.rev.Overview {
+		if ov == app.rev.Get().Overview {
 			out.moved = app.loaded.Get().movedTo.Get()
 		}
 		return out
@@ -126,7 +126,7 @@ func (app *app) earlierItems() []earlierItem {
 		return nil
 	}
 	var items []earlierItem
-	for _, e := range app.reviews.Earlier() {
+	for _, e := range app.reviews.Get().Earlier() {
 		items = append(items, earlierItem{e.ID(), earlierTitle(e.Rev), strings.Join(app.earlierMeta(e), " · ")})
 	}
 	return items
@@ -259,7 +259,7 @@ func (app *app) overviewPage(key string) {
 // earlierVersionID is the id of ov when it is not the latest version, else
 // "".
 func (app *app) earlierVersionID(ov *review.Overview) string {
-	if ov == nil || ov == app.rev.Overview {
+	if ov == nil || ov == app.rev.Get().Overview {
 		return ""
 	}
 	return ov.ID
@@ -268,7 +268,7 @@ func (app *app) earlierVersionID(ov *review.Overview) string {
 // overviewFailure is why the latest overview did not come, or "".
 func (app *app) overviewFailure(ov *review.Overview) string {
 	status := app.state(review.TargetOverview).status
-	if ov == nil || ov != app.rev.Overview || status != targetFailed && status != targetStopped {
+	if ov == nil || ov != app.rev.Get().Overview || status != targetFailed && status != targetStopped {
 		return ""
 	}
 	return ov.Err
@@ -302,7 +302,7 @@ func (app *app) overviewBody(ov *review.Overview) overviewBody {
 		return overviewBody{kind: overviewReading}
 	case len(app.loaded.Get().files) == 0:
 		return overviewBody{kind: overviewNoChanges, name: strings.ToLower(app.scope.Get().Label())}
-	case ov == app.rev.Overview && app.runner.run(app.rev, store.TargetOverview) != nil:
+	case ov == app.rev.Get().Overview && app.runner.run(app.rev.Get(), store.TargetOverview) != nil:
 		return overviewBody{kind: overviewRunning}
 	case !ov.Done():
 		return overviewBody{kind: overviewMissing, name: app.cfg.Get().Agent().Provider.Name()}
@@ -334,7 +334,7 @@ func (app *app) showOverview(body overviewBody) {
 // adoptedNote tells where the review came from, when it moved or was
 // copied to this scope, else "".
 func (app *app) adoptedNote() string {
-	from := app.reviews.AdoptedFrom()
+	from := app.reviews.Get().AdoptedFrom()
 	if from == nil {
 		return ""
 	}
@@ -357,12 +357,12 @@ type versionChoice struct {
 // more than one.
 func (app *app) versionSwitcher(shown func() *review.Overview) {
 	read := func() versionChoice {
-		versions := app.rev.Versions()
+		versions := app.rev.Get().Versions()
 		if len(versions) < 2 || shown() == nil {
 			return versionChoice{}
 		}
 		slices.Reverse(versions)
-		choice := versionChoice{labels: versionLabels(versions, app.rev.Overview), picked: slices.Index(versions, shown())}
+		choice := versionChoice{labels: versionLabels(versions, app.rev.Get().Overview), picked: slices.Index(versions, shown())}
 		for _, ov := range versions {
 			choice.pages = append(choice.pages, app.versionPage(ov))
 		}
@@ -435,7 +435,7 @@ func (app *app) changeTotals() changeTotals {
 	for _, f := range app.loaded.Get().files {
 		totals.additions += f.Additions
 		totals.deletions += f.Deletions
-		if app.rev.Viewed[f.Path] {
+		if app.rev.Get().Viewed[f.Path] {
 			totals.viewed++
 		}
 	}
@@ -470,7 +470,7 @@ func (app *app) streamingOverview() {
 	activity := app.activityOf(store.TargetOverview)
 	activityLine(func() string { return cmp.Or(activity(), "Writing…") })
 	prose := live(app, func() string {
-		run := app.runner.run(app.rev, store.TargetOverview)
+		run := app.runner.run(app.rev.Get(), store.TargetOverview)
 		if run == nil {
 			return ""
 		}
@@ -520,7 +520,7 @@ func (app *app) sectionThreads(title, body string) {
 	type link struct{ id, label string }
 	read := func() []link {
 		var links []link
-		for _, th := range app.rev.ThreadsOnSection(title) {
+		for _, th := range app.rev.Get().ThreadsOnSection(title) {
 			label := "Thread"
 			if app.busy(th.ID) {
 				label = "Answering…"
@@ -549,14 +549,14 @@ type groupCard struct {
 func (app *app) groupCards() {
 	ui.Show(live(app, func() bool { return len(app.groups()) > 0 }), func() {
 		sectionHeading(live(app, func() string {
-			if app.rev.Overview != nil && len(app.rev.Overview.Groups) > 0 {
+			if app.rev.Get().Overview != nil && len(app.rev.Get().Overview.Groups) > 0 {
 				return "Review order"
 			}
 			return "Files by directory"
 		}))
 	})
 	cards := func() []groupCard {
-		threads := app.rev.ThreadCounts()
+		threads := app.rev.Get().ThreadCounts()
 		var cards []groupCard
 		for gi, g := range app.groups() {
 			card := groupCard{id: app.groupID(gi), title: fmt.Sprintf("%d. %s", gi+1, g.Title), summary: g.Summary}

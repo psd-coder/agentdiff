@@ -123,7 +123,7 @@ func TestOverviewAndGroups(t *testing.T) {
 	app := newTestApp(t)
 	md := "## 1. High level\n- Keys are lower-cased in `cache/cache.go:6`.\n\n## 2. Data changes\nNone.\n\n```json\n{\"groups\":[{\"title\":\"Cache keys\",\"summary\":\"Lower-case keys.\",\"files\":[\"cache/cache.go\"]},{\"title\":\"API\",\"summary\":\"New handler.\",\"files\":[\"api/handler.go\"]}]}\n```"
 	body, groups := review.ParseOverview(md, app.fileNames())
-	app.rev.Overview = &review.Overview{ID: "ov", Markdown: body, Groups: groups, Agent: agent.Claude, Generated: time.Now(), Sessions: review.Sessions{agent.Claude: "s"}}
+	app.rev.Get().Overview = &review.Overview{ID: "ov", Markdown: body, Groups: groups, Agent: agent.Claude, Generated: time.Now(), Sessions: review.Sessions{agent.Claude: "s"}}
 	tt := ui.NewTester(app.view, 1300, 900)
 	tt.Frame()
 	for _, want := range []string{"1. High level", "2. Data changes", "Cache keys", "Review order", "Lower-case keys."} {
@@ -167,7 +167,7 @@ func TestCommentOnFileAndExport(t *testing.T) {
 	if err := tt.Click("Comment"); err != nil {
 		t.Fatal(err)
 	}
-	th := app.rev.Thread(app.threadID())
+	th := app.rev.Get().Thread(app.threadID())
 	if th == nil || len(th.Messages) != 1 || th.Messages[0].Text != "Keep keys case-sensitive." {
 		t.Fatalf("thread = %+v", th)
 	}
@@ -200,7 +200,7 @@ func TestWindowStateMarksFeedbackNotHandedOver(t *testing.T) {
 	if state.title != app.repo.Get().Name()+" — Uncommitted changes" || state.folder != app.repo.Get().Root || state.edited {
 		t.Fatalf("state without comments = %+v", state)
 	}
-	th := app.rev.AddThread(review.Anchor{Kind: review.AnchorFile, File: "cache/cache.go"})
+	th := app.rev.Get().AddThread(review.Anchor{Kind: review.AnchorFile, File: "cache/cache.go"})
 	th.Messages = append(th.Messages, review.Message{Role: review.RoleUser, Text: "Keep keys case-sensitive."})
 	if !app.windowState().edited {
 		t.Fatal("a comment not copied yet is not marked")
@@ -225,10 +225,10 @@ func TestResultStaysUnseenWhileInactive(t *testing.T) {
 	app := newTestApp(t)
 	tt := ui.NewTester(app.view, 1300, 800)
 	app.inactive.Set(true)
-	if app.onScreen(app.rev, review.TargetOverview) {
+	if app.onScreen(app.rev.Get(), review.TargetOverview) {
 		t.Fatal("the overview counts as seen while another app is in front")
 	}
-	app.targets.unseen.Add(runKey{app.rev, review.TargetOverview})
+	app.targets.unseen.Add(runKey{app.rev.Get(), review.TargetOverview})
 	app.changed()
 	tt.Frame()
 	if got := app.windowState().unseen; got != 1 {
@@ -246,7 +246,7 @@ func TestResultStaysUnseenWhileInactive(t *testing.T) {
 // and one chosen there runs on it.
 func TestWalkMoreMenu(t *testing.T) {
 	app := newTestApp(t)
-	walk := addWalk(app.rev, "", 0, "")
+	walk := addWalk(app.rev.Get(), "", 0, "")
 	walk.Content = &review.Walkthrough{Summary: "Inside Get.", Steps: []review.Step{{ID: "s1", Title: "ToLower call", Text: "Uses strings."}}}
 	walk.Agent, walk.Generated = agent.Claude, time.Now()
 	app.goTo(page{kindWalk, walk.ID})
@@ -262,7 +262,7 @@ func TestWalkMoreMenu(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if app.rev.Walk(walk.ID) != nil {
+	if app.rev.Get().Walk(walk.ID) != nil {
 		t.Error("the walk is still in the review")
 	}
 }
@@ -275,7 +275,7 @@ func TestMoreButtonHidesWithoutActions(t *testing.T) {
 	if _, ok := tt.Find("More"); ok {
 		t.Error("More shows on an overview without actions")
 	}
-	app.rev.Overview = &review.Overview{ID: "ov", Markdown: "## 1. High level\nKeys.", Agent: agent.Claude, Generated: time.Now()}
+	app.rev.Get().Overview = &review.Overview{ID: "ov", Markdown: "## 1. High level\nKeys.", Agent: agent.Claude, Generated: time.Now()}
 	app.changed()
 	tt.Frame()
 	if _, ok := tt.Find("More"); !ok {
@@ -314,7 +314,7 @@ func TestSidebarTooltipShowsShortcut(t *testing.T) {
 // The context menu of a part of the overview starts a thread about it.
 func TestPartContextMenuDiscusses(t *testing.T) {
 	app := newTestApp(t)
-	app.rev.Overview = &review.Overview{ID: "ov", Markdown: "## 1. High level\nKeys are lower-cased.", Agent: agent.Claude, Generated: time.Now()}
+	app.rev.Get().Overview = &review.Overview{ID: "ov", Markdown: "## 1. High level\nKeys are lower-cased.", Agent: agent.Claude, Generated: time.Now()}
 	tt := ui.NewTester(app.view, 1300, 800)
 	if err := tt.RightClick("1. High level"); err != nil {
 		t.Fatal(err)
@@ -323,7 +323,7 @@ func TestPartContextMenuDiscusses(t *testing.T) {
 		t.Fatalf("%v; menu %q", err, tt.Menu())
 	}
 	tt.Frame()
-	th := app.rev.Thread(app.threadID())
+	th := app.rev.Get().Thread(app.threadID())
 	if th == nil || th.Anchor.Kind != review.AnchorSection || th.Anchor.Section != "1. High level" {
 		t.Errorf("thread = %+v", th)
 	}
@@ -333,7 +333,7 @@ func TestLineThreadAnnotation(t *testing.T) {
 	app := newTestApp(t)
 	app.goTo(page{kindFile, "cache/cache.go"})
 	app.lineThread("cache/cache.go", lineRange(5, 5))
-	th := app.rev.Thread(app.threadID())
+	th := app.rev.Get().Thread(app.threadID())
 	if th.Anchor.Quote != "\treturn strings.ToLower(key)" || th.Anchor.Label() != "cache/cache.go:6 (+)" {
 		t.Errorf("anchor = %+v", th.Anchor)
 	}
@@ -347,7 +347,7 @@ func TestLineThreadAnnotation(t *testing.T) {
 	app.closeThread()
 	app.changed()
 	tt.Frame()
-	if len(app.rev.Threads) != 1 {
+	if len(app.rev.Get().Threads) != 1 {
 		t.Error("closing a thread with messages dropped it")
 	}
 }
@@ -356,8 +356,8 @@ func TestEmptyThreadDroppedOnClose(t *testing.T) {
 	app := newTestApp(t)
 	app.newThread(review.Anchor{Kind: review.AnchorGeneral})
 	app.closeThread()
-	if len(app.rev.Threads) != 0 {
-		t.Errorf("threads = %d, want 0", len(app.rev.Threads))
+	if len(app.rev.Get().Threads) != 0 {
+		t.Errorf("threads = %d, want 0", len(app.rev.Get().Threads))
 	}
 }
 
@@ -556,8 +556,8 @@ func TestArchiveUncommitted(t *testing.T) {
 	if tt.HasText("Earlier reviews") {
 		t.Fatal("archived a review an agent writes into")
 	}
-	app.runner.stop(app.rev, store.TargetOverview)
-	pump(t, app, "the stopped overview", func() bool { return !app.logsOf(app.rev)[0].running })
+	app.runner.stop(app.rev.Get(), store.TargetOverview)
+	pump(t, app, "the stopped overview", func() bool { return !app.logsOf(app.rev.Get())[0].running })
 	reload("the other changes")
 	app.changed()
 	if !tt.HasText("Earlier reviews") || !tt.HasText("Lower-case keys.") || !tt.HasText("Get a walkthrough of these changes") {
@@ -631,8 +631,8 @@ func TestArchiveAndAdoptShowsWhereTheReviewCameFrom(t *testing.T) {
 
 func TestStaleOverviewAndStartOver(t *testing.T) {
 	app := newTestApp(t)
-	app.rev.Overview = &review.Overview{ID: "ov", Markdown: "## A\nx", Groups: []review.Group{{Title: "Old", Files: []string{"gone.go"}}}, Agent: agent.Claude}
-	app.comment(app.rev.AddThread(review.Anchor{Kind: review.AnchorGeneral}), "old note")
+	app.rev.Get().Overview = &review.Overview{ID: "ov", Markdown: "## A\nx", Groups: []review.Group{{Title: "Old", Files: []string{"gone.go"}}}, Agent: agent.Claude}
+	app.comment(app.rev.Get().AddThread(review.Anchor{Kind: review.AnchorGeneral}), "old note")
 	tt := ui.NewTester(app.view, 1300, 800)
 	tt.Frame()
 	if !tt.HasText("This overview was written for 1 file. Since then, 1 is no longer in the changes and 2 new files are not in it. Its code snippets can show the wrong lines. Regenerate the overview, or start over.") {
@@ -641,8 +641,8 @@ func TestStaleOverviewAndStartOver(t *testing.T) {
 	app.startOver()
 	app.changed()
 	tt.Frame()
-	if app.rev.Overview != nil || len(app.rev.Threads) != 0 {
-		t.Errorf("review after start over = %+v", app.rev)
+	if app.rev.Get().Overview != nil || len(app.rev.Get().Threads) != 0 {
+		t.Errorf("review after start over = %+v", app.rev.Get())
 	}
 	if got := app.store.LoadReview(app.repo.Get().Root, app.scope.Get()); len(got.Threads) != 0 {
 		t.Error("saved review survived start over")
@@ -700,7 +700,7 @@ func TestStartOverKeepsReviewWhenDeleteFails(t *testing.T) {
 		t.Skip("root deletes files in a read-only directory")
 	}
 	app := newTestApp(t)
-	app.comment(app.rev.AddThread(review.Anchor{Kind: review.AnchorGeneral}), "keep me")
+	app.comment(app.rev.Get().AddThread(review.Anchor{Kind: review.AnchorGeneral}), "keep me")
 	dirs, err := filepath.Glob(filepath.Join(app.store.Dir, "reviews", "*"))
 	if err != nil || len(dirs) != 1 {
 		t.Fatalf("review dirs %q: %v", dirs, err)
@@ -715,8 +715,8 @@ func TestStartOverKeepsReviewWhenDeleteFails(t *testing.T) {
 	})
 
 	app.startOver()
-	if len(app.rev.Threads) != 1 {
-		t.Errorf("threads after a failed start over = %d", len(app.rev.Threads))
+	if len(app.rev.Get().Threads) != 1 {
+		t.Errorf("threads after a failed start over = %d", len(app.rev.Get().Threads))
 	}
 	if got := app.store.LoadReview(app.repo.Get().Root, app.scope.Get()); len(got.Threads) != 1 {
 		t.Errorf("saved threads after a failed start over = %d", len(got.Threads))
@@ -731,11 +731,11 @@ func TestStartOverDuringRuns(t *testing.T) {
 	app.queue = make(chan func(), 64)
 	fake := newFakeAgent(t, app)
 	fake.answer("t1", "Because.")
-	app.ask(app.rev, app.rev.AddThread(review.Anchor{Kind: review.AnchorGeneral}), "Why?")
-	thread := app.logs.Get()[app.rev][0]
+	app.ask(app.rev.Get(), app.rev.Get().AddThread(review.Anchor{Kind: review.AnchorGeneral}), "Why?")
+	thread := app.logs.Get()[app.rev.Get()][0]
 	fake.hold()
-	app.askQuestion(parentOf(app.rev, ""), stepAt(app.rev, "", -1), "What?")
-	runs := slices.Clone(app.logs.Get()[app.rev])
+	app.askQuestion(parentOf(app.rev.Get(), ""), stepAt(app.rev.Get(), "", -1), "What?")
+	runs := slices.Clone(app.logs.Get()[app.rev.Get()])
 	deadline := time.Now().Add(5 * time.Second)
 	for {
 		entries, _ := app.store.ReadRun(root, scope, thread.info.ID)
@@ -769,14 +769,14 @@ func TestThreadAsksOnceWhileAnswering(t *testing.T) {
 	fake := newFakeAgent(t, app)
 	fake.answer("t1", "Because.")
 	fake.hold()
-	th := app.rev.AddThread(review.Anchor{Kind: review.AnchorGeneral})
+	th := app.rev.Get().AddThread(review.Anchor{Kind: review.AnchorGeneral})
 	app.openThread(th.ID)
 	tt := ui.NewTester(app.view, 1300, 800)
 	tt.Frame()
 	tt.Type("Why?")
 	tt.Key(ui.Cmd, ui.KeyEnter)
 	tt.Frame()
-	if count := len(app.logs.Get()[app.rev]); count != 1 {
+	if count := len(app.logs.Get()[app.rev.Get()]); count != 1 {
 		t.Fatalf("runs after the first question = %d", count)
 	}
 	if !tt.HasText("Thinking…") {
@@ -807,7 +807,7 @@ func TestThreadAsksOnceWhileAnswering(t *testing.T) {
 	if draft := app.draft(th.ID).Peek(); !strings.Contains(draft, "And the tests?") {
 		t.Errorf("draft after asking again = %q", draft)
 	}
-	if !app.runner.reviewBusy(app.rev) {
+	if !app.runner.reviewBusy(app.rev.Get()) {
 		t.Error("the review is not busy while the thread runs")
 	}
 
@@ -849,16 +849,16 @@ func TestDeleteWalkStopsItsRuns(t *testing.T) {
 	fake.hold()
 	app.setScope(gitx.Scope{Kind: gitx.ScopeCommit, Commit: "HEAD"})
 	waitLoad(t, app, "the commit")
-	otherRev := app.rev
+	otherRev := app.rev.Get()
 	other := addWalk(otherRev, "", -1, "Other review?")
 	app.runWalk(otherRev, other)
 	app.setScope(gitx.Scope{Kind: gitx.ScopeUncommitted})
 	waitLoad(t, app, "the uncommitted changes")
-	parent := addWalk(app.rev, "", -1, "Parent?")
-	child := addWalk(app.rev, parent.ID, -1, "Child?")
-	sibling := addWalk(app.rev, "", -1, "Sibling?")
+	parent := addWalk(app.rev.Get(), "", -1, "Parent?")
+	child := addWalk(app.rev.Get(), parent.ID, -1, "Child?")
+	sibling := addWalk(app.rev.Get(), "", -1, "Sibling?")
 	for _, w := range []*review.Walk{parent, child, sibling} {
-		app.runWalk(app.rev, w)
+		app.runWalk(app.rev.Get(), w)
 	}
 	app.deleteWalk(parent)
 	pump(t, app, "the stopped runs", func() bool { return !app.busy(parent.ID) && !app.busy(child.ID) })
@@ -908,7 +908,7 @@ func TestAgentLog(t *testing.T) {
 	app.cfg.Update(func(cfg *store.Config) { cfg.SetAgent(agent.Config{Provider: agent.Claude, Command: []string{bin}}) })
 	app.queue = make(chan func(), 64)
 	app.generateOverview()
-	settled(t, app, app.rev)
+	settled(t, app, app.rev.Get())
 
 	reopened := newApp(app.store)
 	reopened.openRepo(app.repo.Get().Root)
@@ -939,10 +939,10 @@ func TestAgentLog(t *testing.T) {
 
 func TestScopeSwitchKeepsReview(t *testing.T) {
 	app := newTestApp(t)
-	rev := app.rev
+	rev := app.rev.Get()
 	app.setScope(gitx.Scope{Kind: gitx.ScopeCommit, Commit: "HEAD"})
 	app.setScope(gitx.Scope{Kind: gitx.ScopeUncommitted})
-	if app.rev != rev {
+	if app.rev.Get() != rev {
 		t.Error("switching back loaded a second copy of the review")
 	}
 }
@@ -975,7 +975,7 @@ func TestGroupsFollowChanges(t *testing.T) {
 	loaded("the reload")
 	want("reload", "api", "cache", "docs")
 
-	app.rev.Overview = &review.Overview{ID: "ov", Markdown: "x", Groups: []review.Group{{Title: "Docs first", Files: []string{"docs/new.md"}}}}
+	app.rev.Get().Overview = &review.Overview{ID: "ov", Markdown: "x", Groups: []review.Group{{Title: "Docs first", Files: []string{"docs/new.md"}}}}
 	want("overview written", "Docs first", "Other changes")
 
 	app.regenerate("")
@@ -1096,8 +1096,8 @@ func TestOpenRepoShowsAtOnce(t *testing.T) {
 	t.Cleanup(app.streams.Wait)
 	app.queue = make(chan func(), 64)
 	app.openRepo(fixtureRepo(t))
-	if app.rev == nil || app.scope.Get().Kind != gitx.ScopeUncommitted {
-		t.Fatalf("before git answers: review %v, scope %+v", app.rev, app.scope.Get())
+	if app.rev.Get() == nil || app.scope.Get().Kind != gitx.ScopeUncommitted {
+		t.Fatalf("before git answers: review %v, scope %+v", app.rev.Get(), app.scope.Get())
 	}
 	tt := ui.NewTester(app.view, 1300, 800)
 	tt.Frame()
@@ -1152,8 +1152,8 @@ func TestFileContextMenu(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if !app.rev.Viewed["api/handler.go"] || app.rev.Viewed["cache/cache.go"] {
-		t.Fatalf("viewed = %v, want only api/handler.go", app.rev.Viewed)
+	if !app.rev.Get().Viewed["api/handler.go"] || app.rev.Get().Viewed["cache/cache.go"] {
+		t.Fatalf("viewed = %v, want only api/handler.go", app.rev.Get().Viewed)
 	}
 	if err := tt.RightClick("handler.go"); err != nil {
 		t.Fatal(err)
@@ -1166,7 +1166,7 @@ func TestFileContextMenu(t *testing.T) {
 // A walk's context menu in the sidebar deletes it.
 func TestWalkContextMenuDeletes(t *testing.T) {
 	app := newTestApp(t)
-	walk := addWalk(app.rev, "", 0, "")
+	walk := addWalk(app.rev.Get(), "", 0, "")
 	tt := ui.NewTester(app.view, 1300, 800)
 	if err := tt.RightClick("    Deeper"); err != nil {
 		t.Fatalf("%v: %q", err, tt.Texts())
@@ -1175,7 +1175,7 @@ func TestWalkContextMenuDeletes(t *testing.T) {
 		t.Fatalf("%v; menu %q", err, tt.Menu())
 	}
 	tt.Frame()
-	if app.rev.Walk(walk.ID) != nil {
+	if app.rev.Get().Walk(walk.ID) != nil {
 		t.Error("the walk is still in the review")
 	}
 }
@@ -1240,7 +1240,7 @@ func TestLoadedRunStatusAndCost(t *testing.T) {
 	saveRun := func(sec int, entries ...agent.LogEntry) string {
 		started := at.Add(time.Duration(sec) * time.Second)
 		info := store.RunInfo{ID: store.NewRunID(started), Title: fmt.Sprint("Run ", sec), Agent: agent.Claude, Started: started}
-		writer, err := app.store.CreateRun(app.rev.Repo, app.rev.Scope, info)
+		writer, err := app.store.CreateRun(app.rev.Get().Repo, app.rev.Get().Scope, info)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -1261,22 +1261,22 @@ func TestLoadedRunStatusAndCost(t *testing.T) {
 	stoppedID := saveRun(20, entry(agent.LogCommand, "claude -p"), entry(agent.LogExit, "Stopped"))
 
 	byID := map[string]*logRun{}
-	for _, r := range app.logsOf(app.rev) {
+	for _, r := range app.logsOf(app.rev.Get()) {
 		byID[r.info.ID] = r
 	}
 	parent, child, stopped := byID[parentID], byID[childID], byID[stoppedID]
-	app.loadRun(app.rev, child)
+	app.loadRun(app.rev.Get(), child)
 	if child.info.Usage == nil || child.info.Usage.CostUSD != 0 {
 		t.Fatalf("cost before the resumed run is read: %+v", child.info.Usage)
 	}
-	app.loadRun(app.rev, parent)
+	app.loadRun(app.rev.Get(), parent)
 	if usage := child.info.Usage; math.Abs(usage.CostUSD-0.1) > 1e-9 || !strings.Contains(usage.String(), "$0.1000 at API prices") {
 		t.Errorf("child usage = %+v, %q", usage, usage.String())
 	}
 	if usage := parent.info.Usage; usage.CostUSD != 0.5 {
 		t.Errorf("parent cost = %v", usage.CostUSD)
 	}
-	app.loadRun(app.rev, stopped)
+	app.loadRun(app.rev.Get(), stopped)
 	for r, want := range map[*logRun]string{parent: "", child: "", stopped: "stopped"} {
 		if got := r.status(); got != want {
 			t.Errorf("%s: status %q, want %q", r.info.Title, got, want)
@@ -1299,12 +1299,12 @@ func TestReviewFollowsBranch(t *testing.T) {
 		t.Fatal("no branch scope")
 	}
 	app.setScope(branchScope)
-	rev := app.rev
+	rev := app.rev.Get()
 
 	git(t, dir, "checkout", "-q", "main")
 	app.refresh()
-	if app.cmpr.Get().branch != "main" || app.scope.Get().Head != "agent" || app.rev != rev {
-		t.Fatalf("after checkout of main: branch %q, scope %+v, same review %v", app.cmpr.Get().branch, app.scope.Get(), app.rev == rev)
+	if app.cmpr.Get().branch != "main" || app.scope.Get().Head != "agent" || app.rev.Get() != rev {
+		t.Fatalf("after checkout of main: branch %q, scope %+v, same review %v", app.cmpr.Get().branch, app.scope.Get(), app.rev.Get() == rev)
 	}
 	if len(app.loaded.Get().files) != 1 || app.loaded.Get().files[0].Path != "feature.go" {
 		t.Errorf("files = %+v", app.loaded.Get().files)
@@ -1312,14 +1312,14 @@ func TestReviewFollowsBranch(t *testing.T) {
 
 	app.setScope(gitx.Scope{Kind: gitx.ScopeUncommitted})
 	app.compare("agent", "main")
-	if app.rev != rev {
+	if app.rev.Get() != rev {
 		t.Error("Compare opened another review of the same branch")
 	}
 
 	git(t, dir, "checkout", "-q", "agent")
 	app.refresh()
-	if app.scope.Get().Branch != "agent" || app.scope.Get().Head != "" || app.rev != rev || app.rev.Scope != app.scope.Get() {
-		t.Fatalf("after checkout of agent: scope %+v, same review %v", app.scope.Get(), app.rev == rev)
+	if app.scope.Get().Branch != "agent" || app.scope.Get().Head != "" || app.rev.Get() != rev || app.rev.Get().Scope != app.scope.Get() {
+		t.Fatalf("after checkout of agent: scope %+v, same review %v", app.scope.Get(), app.rev.Get() == rev)
 	}
 }
 
@@ -1377,7 +1377,7 @@ func pump(t *testing.T, app *app, what string, ok func() bool) {
 
 func TestWalkthrough(t *testing.T) {
 	app := newTestApp(t)
-	app.rev.Overview = &review.Overview{ID: "ov", Agent: agent.Claude, Sessions: review.Sessions{agent.Claude: "root"}, Generated: time.Now(), Walk: &review.Walkthrough{
+	app.rev.Get().Overview = &review.Overview{ID: "ov", Agent: agent.Claude, Sessions: review.Sessions{agent.Claude: "root"}, Generated: time.Now(), Walk: &review.Walkthrough{
 		Summary: "Cache keys are lower-cased now.",
 		Steps: []review.Step{
 			{ID: "s1", Title: "Lower-case keys", Text: "`Get` lower-cases its key.", Refs: []review.Ref{
@@ -1407,11 +1407,11 @@ func TestWalkthrough(t *testing.T) {
 	if err := tt.Click("Go deeper"); err != nil {
 		t.Fatal(err)
 	}
-	walk := app.rev.Walks[0]
-	if walk.Parent != app.rev.Overview.ID || walk.StepID != stepAt(app.rev, "", 0) || app.page() != (page{kindWalk, walk.ID}) {
+	walk := app.rev.Get().Walks[0]
+	if walk.Parent != app.rev.Get().Overview.ID || walk.StepID != stepAt(app.rev.Get(), "", 0) || app.page() != (page{kindWalk, walk.ID}) {
 		t.Fatalf("walk = %+v, page %q", walk, app.page().String())
 	}
-	pump(t, app, "the deeper walkthrough", func() bool { return app.runner.run(app.rev, walk.ID) == nil })
+	pump(t, app, "the deeper walkthrough", func() bool { return app.runner.run(app.rev.Get(), walk.ID) == nil })
 	if walk.Err != "" || walk.Sessions[agent.Claude] != "child" || walk.Content == nil || walk.Content.Steps[0].Title != "ToLower call" {
 		t.Fatalf("walk = %+v", walk)
 	}
@@ -1447,23 +1447,23 @@ func TestDeeperAhead(t *testing.T) {
 	app.queue = make(chan func(), 256)
 	app.generateOverview()
 	pump(t, app, "the overview", func() bool { return !app.busy(store.TargetOverview) })
-	if len(app.rev.Walks) != 4 || app.runner.run(app.rev, app.rev.Walks[2].ID) == nil || !app.runner.queued(app.rev, app.rev.Walks[3].ID) {
-		t.Fatalf("%d walks, the third runs %v, the fourth waits %v", len(app.rev.Walks), app.runner.run(app.rev, app.rev.Walks[2].ID) != nil, app.runner.queued(app.rev, app.rev.Walks[3].ID))
+	if len(app.rev.Get().Walks) != 4 || app.runner.run(app.rev.Get(), app.rev.Get().Walks[2].ID) == nil || !app.runner.queued(app.rev.Get(), app.rev.Get().Walks[3].ID) {
+		t.Fatalf("%d walks, the third runs %v, the fourth waits %v", len(app.rev.Get().Walks), app.runner.run(app.rev.Get(), app.rev.Get().Walks[2].ID) != nil, app.runner.queued(app.rev.Get(), app.rev.Get().Walks[3].ID))
 	}
-	for i, w := range app.rev.Walks {
-		if w.StepID != stepAt(app.rev, "", i) || w.Question != "" {
+	for i, w := range app.rev.Get().Walks {
+		if w.StepID != stepAt(app.rev.Get(), "", i) || w.Question != "" {
 			t.Errorf("walk %d = %+v", i, w)
 		}
 	}
 	pump(t, app, "the deeper walkthroughs", func() bool {
-		for _, r := range app.logsOf(app.rev) {
+		for _, r := range app.logsOf(app.rev.Get()) {
 			if r.running {
 				return false
 			}
 		}
-		return !app.runner.reviewBusy(app.rev)
+		return !app.runner.reviewBusy(app.rev.Get())
 	})
-	for _, w := range app.rev.Walks {
+	for _, w := range app.rev.Get().Walks {
 		if w.Content == nil || w.Sessions[agent.Claude] != "s1" {
 			t.Errorf("walk = %+v", w)
 		}
@@ -1501,9 +1501,9 @@ func TestDeeperAhead(t *testing.T) {
 	}
 	snapshot(t, tt, "deeper-ahead")
 
-	app.askQuestion(parentOf(app.rev, ""), stepAt(app.rev, "", -1), "Why?")
-	pump(t, app, "the question", func() bool { return !app.runner.reviewBusy(app.rev) })
-	if run := app.logsOf(app.rev)[0]; run.info.Effort != "high" {
+	app.askQuestion(parentOf(app.rev.Get(), ""), stepAt(app.rev.Get(), "", -1), "Why?")
+	pump(t, app, "the question", func() bool { return !app.runner.reviewBusy(app.rev.Get()) })
+	if run := app.logsOf(app.rev.Get())[0]; run.info.Effort != "high" {
 		t.Errorf("a question ran at %q effort, want the main one", run.info.Effort)
 	}
 }
@@ -1524,10 +1524,10 @@ func TestWalkRowShowsWhetherTheLatestAnswerFailed(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			app := newTestApp(t)
-			app.rev.Overview = &review.Overview{ID: "ov", Agent: agent.Claude, Generated: time.Now(), Walk: &review.Walkthrough{
+			app.rev.Get().Overview = &review.Overview{ID: "ov", Agent: agent.Claude, Generated: time.Now(), Walk: &review.Walkthrough{
 				Summary: "s", Steps: []review.Step{{ID: "s1", Title: "Lower-case keys", Text: "t"}},
 			}}
-			app.rev.Walks = append(app.rev.Walks, &review.Walk{ID: "q", Parent: "ov", StepID: "s1", Question: "Why?", Err: tc.err, More: tc.more})
+			app.rev.Get().Walks = append(app.rev.Get().Walks, &review.Walk{ID: "q", Parent: "ov", StepID: "s1", Question: "Why?", Err: tc.err, More: tc.more})
 			tt := ui.NewTester(app.view, 1300, 800)
 			tt.Frame()
 			if !tt.HasText("Why?") {
@@ -1557,7 +1557,7 @@ func TestThreadRowShowsWhetherTheLatestAnswerFailed(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			app := newTestApp(t)
-			th := app.rev.AddThread(review.Anchor{Kind: review.AnchorGeneral})
+			th := app.rev.Get().AddThread(review.Anchor{Kind: review.AnchorGeneral})
 			th.Messages = []review.Message{{Role: review.RoleUser, Text: "Why?"}, {Role: review.RoleAgent, Err: tc.err}}
 			app.goTo(page{kind: kindThreads})
 			tt := ui.NewTester(app.view, 1300, 800)
@@ -1583,8 +1583,8 @@ func TestUnseenAnswerMarksItsRows(t *testing.T) {
 	app.queue = make(chan func(), 64)
 	fake := newFakeAgent(t, app)
 	fake.answer("t1", "Because.")
-	th := app.rev.AddThread(review.Anchor{Kind: review.AnchorGeneral})
-	app.ask(app.rev, th, "Why?")
+	th := app.rev.Get().AddThread(review.Anchor{Kind: review.AnchorGeneral})
+	app.ask(app.rev.Get(), th, "Why?")
 	pump(t, app, "the answer", func() bool { return !app.busy(th.ID) })
 	if got := app.state(th.ID); got != (targetState{status: targetAnswered, unseen: true}) {
 		t.Fatalf("state after the answer = %+v", got)
@@ -1592,21 +1592,21 @@ func TestUnseenAnswerMarksItsRows(t *testing.T) {
 	tt := ui.NewTester(app.view, 1300, 800)
 	tt.Frame()
 	snapshot(t, tt, "unseen-thread")
-	if !app.targets.unseenIn(app.rev) {
+	if !app.targets.unseenIn(app.rev.Get()) {
 		t.Error("the scope of the thread is not unseen")
 	}
 	app.openThread(th.ID)
 	app.changed()
 	tt.Frame()
-	if app.state(th.ID).unseen || app.targets.unseenIn(app.rev) {
+	if app.state(th.ID).unseen || app.targets.unseenIn(app.rev.Get()) {
 		t.Error("the open thread stays unseen")
 	}
 }
 
 func TestDeleteOpenWalkLeavesNoHistory(t *testing.T) {
 	app := newTestApp(t)
-	parent := addWalk(app.rev, "", 0, "")
-	child := addWalk(app.rev, parent.ID, 0, "")
+	parent := addWalk(app.rev.Get(), "", 0, "")
+	child := addWalk(app.rev.Get(), parent.ID, 0, "")
 	app.goTo(page{kindFile, "cache/cache.go"})
 	app.goTo(page{kindWalk, parent.ID})
 	app.goTo(page{kindWalk, child.ID})
@@ -1628,8 +1628,8 @@ func TestDeleteOpenWalkLeavesNoHistory(t *testing.T) {
 // it is in the history: both leave the history, and Back skips them.
 func TestDeleteWalkForgetsItsPagesInHistory(t *testing.T) {
 	app := newTestApp(t)
-	parent := addWalk(app.rev, "", 0, "")
-	child := addWalk(app.rev, parent.ID, 0, "")
+	parent := addWalk(app.rev.Get(), "", 0, "")
+	child := addWalk(app.rev.Get(), parent.ID, 0, "")
 	app.goTo(page{kindFile, "cache/cache.go"})
 	app.goTo(page{kindWalk, parent.ID})
 	app.goTo(page{kindWalk, child.ID})
@@ -1674,7 +1674,7 @@ func TestBackFromSnippet(t *testing.T) {
 	for i := range 8 {
 		steps = append(steps, review.Step{Title: fmt.Sprintf("Step %d", i), Text: "Text.\n\nMore text.", Refs: []review.Ref{{File: "cache/cache.go", Side: review.SideNew, Start: 5, End: 7}}})
 	}
-	app.rev.Overview = &review.Overview{ID: "ov", Agent: agent.Claude, Generated: time.Now(), Walk: &review.Walkthrough{Summary: "s", Steps: steps}}
+	app.rev.Get().Overview = &review.Overview{ID: "ov", Agent: agent.Claude, Generated: time.Now(), Walk: &review.Walkthrough{Summary: "s", Steps: steps}}
 	tt := ui.NewTester(app.view, 1300, 600)
 	tt.Frame()
 	app.scrollOf("overview").ScrollTo(0, 400)
@@ -1699,7 +1699,7 @@ func TestBackFromSnippet(t *testing.T) {
 
 func TestQuestionPanel(t *testing.T) {
 	app := newTestApp(t)
-	app.rev.Overview = &review.Overview{ID: "ov", Agent: agent.Claude, Sessions: review.Sessions{agent.Claude: "root"}, Generated: time.Now(), Walk: &review.Walkthrough{
+	app.rev.Get().Overview = &review.Overview{ID: "ov", Agent: agent.Claude, Sessions: review.Sessions{agent.Claude: "root"}, Generated: time.Now(), Walk: &review.Walkthrough{
 		Summary: "s", Steps: []review.Step{{ID: "s1", Title: "Lower-case keys", Text: "t"}},
 	}}
 	reply := "```json\n" + `{"summary": "Callers pass mixed case.", "steps": [{"title": "Caller", "text": "x", "refs": [{"file": "cache/cache.go", "start": 6, "end": 6}]}]}` + "\n```"
@@ -1720,8 +1720,8 @@ func TestQuestionPanel(t *testing.T) {
 	tt.Type("Why lower-case?")
 	tt.Frame()
 	tt.Key(ui.Cmd, ui.KeyEnter)
-	walk := app.rev.Walk(app.questionID())
-	if walk == nil || walk.Question != "Why lower-case?" || walk.StepID != stepAt(app.rev, "", 0) || app.page() != overview {
+	walk := app.rev.Get().Walk(app.questionID())
+	if walk == nil || walk.Question != "Why lower-case?" || walk.StepID != stepAt(app.rev.Get(), "", 0) || app.page() != overview {
 		t.Fatalf("question = %+v, page %q", walk, app.page().String())
 	}
 	pump(t, app, "the answer", func() bool { return !app.busy(walk.ID) })
@@ -1732,7 +1732,7 @@ func TestQuestionPanel(t *testing.T) {
 		}
 	}
 
-	app.askMore(app.rev, walk, "And the tests?")
+	app.askMore(app.rev.Get(), walk, "And the tests?")
 	pump(t, app, "the follow-up", func() bool { return !app.busy(walk.ID) })
 	if len(walk.More) != 1 || walk.More[0].Content == nil || walk.Sessions[agent.Claude] != "q1" {
 		t.Fatalf("follow-up = %+v", walk.More)
@@ -1780,7 +1780,7 @@ func TestLeavingReviewClosesAskPanel(t *testing.T) {
 			fake := newFakeAgent(t, app)
 			fake.answer("q1", "Because.")
 			app.queue = make(chan func(), 64)
-			left := app.rev
+			left := app.rev.Get()
 			left.Overview = &review.Overview{ID: "ov", Agent: agent.Claude, Generated: time.Now(), Walk: &review.Walkthrough{
 				Summary: "s", Steps: []review.Step{{ID: "s1", Title: "Lower-case keys", Text: "t"}},
 			}}
@@ -1802,8 +1802,8 @@ func TestLeavingReviewClosesAskPanel(t *testing.T) {
 			if app.questionOpen() || tt.HasText("About: Lower-case keys") {
 				t.Error("the Ask panel stayed open")
 			}
-			if len(left.Walks) != 0 || len(app.rev.Walks) != 0 || len(fake.received()) != 0 {
-				t.Errorf("questions: %d in the left review, %d in the new one, %d sent", len(left.Walks), len(app.rev.Walks), len(fake.received()))
+			if len(left.Walks) != 0 || len(app.rev.Get().Walks) != 0 || len(fake.received()) != 0 {
+				t.Errorf("questions: %d in the left review, %d in the new one, %d sent", len(left.Walks), len(app.rev.Get().Walks), len(fake.received()))
 			}
 		})
 	}
@@ -1814,16 +1814,16 @@ func TestLeavingReviewClosesAskPanel(t *testing.T) {
 // review goes to the archive.
 func archiveOnReload(t *testing.T, app *app) {
 	t.Helper()
-	app.rev.Overview.Files = map[string]string{"gone.go": "x"}
+	app.rev.Get().Overview.Files = map[string]string{"gone.go": "x"}
 	app.reload()
-	pump(t, app, "the archive", func() bool { return len(app.reviews.Earlier()) == 1 })
+	pump(t, app, "the archive", func() bool { return len(app.reviews.Get().Earlier()) == 1 })
 }
 
 // TestArchiveDropsSavedNote archives a review whose feedback was saved:
 // the feedback page of the new review shows no "Saved to" note.
 func TestArchiveDropsSavedNote(t *testing.T) {
 	app := newTestApp(t)
-	app.rev.Overview = &review.Overview{ID: "ov", Agent: agent.Claude, Generated: time.Now(), Markdown: "x"}
+	app.rev.Get().Overview = &review.Overview{ID: "ov", Agent: agent.Claude, Generated: time.Now(), Markdown: "x"}
 	app.saveReview()
 	app.savedPath.Set("/tmp/feedback.md")
 	app.goTo(page{kind: kindFeedback})
@@ -1870,12 +1870,12 @@ func TestScopeSwitchKeepsGroupsFolded(t *testing.T) {
 // turn: each one closes the one before.
 func TestSidePanelShowsOne(t *testing.T) {
 	app := newTestApp(t)
-	app.rev.Overview = &review.Overview{ID: "ov", Agent: agent.Claude, Generated: time.Now(), Walk: &review.Walkthrough{
+	app.rev.Get().Overview = &review.Overview{ID: "ov", Agent: agent.Claude, Generated: time.Now(), Walk: &review.Walkthrough{
 		Summary: "s", Steps: []review.Step{{ID: "s1", Title: "One", Text: "t"}},
 	}}
-	question := addWalk(app.rev, "", 0, "Why?")
-	th := app.rev.AddThread(review.Anchor{Kind: review.AnchorFile, File: "cache/cache.go"})
-	app.askAbout(parentOf(app.rev, ""), stepAt(app.rev, "", 0))
+	question := addWalk(app.rev.Get(), "", 0, "Why?")
+	th := app.rev.Get().AddThread(review.Anchor{Kind: review.AnchorFile, File: "cache/cache.go"})
+	app.askAbout(parentOf(app.rev.Get(), ""), stepAt(app.rev.Get(), "", 0))
 	app.openThread(th.ID)
 	if app.questionOpen() || app.threadID() != th.ID {
 		t.Errorf("after the thread: question open %v, thread %q", app.questionOpen(), app.threadID())
@@ -1891,13 +1891,13 @@ func TestSidePanelShowsOne(t *testing.T) {
 // review, its file and its saved copy.
 func TestLeavingReviewDropsEmptyThread(t *testing.T) {
 	app := newTestApp(t)
-	first := app.rev
+	first := app.rev.Get()
 	app.goTo(page{kindFile, "cache/cache.go"})
 	app.lineThread("cache/cache.go", lineRange(5, 5))
 	app.saveReview()
 	app.setScope(gitx.Scope{Kind: gitx.ScopeCommit, Commit: "HEAD"})
 	app.setScope(gitx.Scope{Kind: gitx.ScopeUncommitted})
-	if app.rev != first {
+	if app.rev.Get() != first {
 		t.Fatal("switching back loaded a second copy of the review")
 	}
 	if len(first.Threads) != 0 || first.ThreadCounts()["cache/cache.go"] != 0 || !first.Empty() {
@@ -1908,7 +1908,7 @@ func TestLeavingReviewDropsEmptyThread(t *testing.T) {
 	}
 
 	app.lineThread("cache/cache.go", lineRange(5, 5))
-	app.comment(app.rev.Thread(app.threadID()), "Why lower-case?")
+	app.comment(app.rev.Get().Thread(app.threadID()), "Why lower-case?")
 	app.setScope(gitx.Scope{Kind: gitx.ScopeCommit, Commit: "HEAD"})
 	app.setScope(gitx.Scope{Kind: gitx.ScopeUncommitted})
 	if len(first.Threads) != 1 {
@@ -1921,24 +1921,24 @@ func TestLeavingReviewDropsEmptyThread(t *testing.T) {
 // Deleting another walk keeps it.
 func TestDeleteWalkClosesItsAskPanel(t *testing.T) {
 	app := newTestApp(t)
-	parent := addWalk(app.rev, "", 0, "")
-	child := addWalk(app.rev, parent.ID, 1, "")
-	other := addWalk(app.rev, "", 1, "")
+	parent := addWalk(app.rev.Get(), "", 0, "")
+	child := addWalk(app.rev.Get(), parent.ID, 1, "")
+	other := addWalk(app.rev.Get(), "", 1, "")
 	for _, w := range []*review.Walk{child, other} {
 		w.Content = &review.Walkthrough{Steps: []review.Step{{ID: "s1", Title: "Inner"}}}
 	}
-	app.askAbout(parentOf(app.rev, other.ID), stepAt(app.rev, other.ID, 0))
-	app.deleteWalk(addWalk(app.rev, "", 2, ""))
+	app.askAbout(parentOf(app.rev.Get(), other.ID), stepAt(app.rev.Get(), other.ID, 0))
+	app.deleteWalk(addWalk(app.rev.Get(), "", 2, ""))
 	if !app.questionOpen() {
 		t.Fatal("deleting another walk closed the Ask panel")
 	}
-	app.askAbout(parentOf(app.rev, child.ID), stepAt(app.rev, child.ID, 0))
+	app.askAbout(parentOf(app.rev.Get(), child.ID), stepAt(app.rev.Get(), child.ID, 0))
 	app.deleteWalk(parent)
 	if app.questionOpen() {
 		t.Error("the Ask panel of a deleted walk stayed open")
 	}
-	parent = addWalk(app.rev, "", 0, "")
-	app.openQuestion(addWalk(app.rev, parent.ID, 0, "Why?").ID)
+	parent = addWalk(app.rev.Get(), "", 0, "")
+	app.openQuestion(addWalk(app.rev.Get(), parent.ID, 0, "Why?").ID)
 	app.deleteWalk(parent)
 	if app.questionID() != "" {
 		t.Error("the panel of a deleted question stayed open")
@@ -1952,13 +1952,13 @@ func TestRegenerateClosesAskPanelOfItsStepWalk(t *testing.T) {
 	app := newTestApp(t)
 	newFakeAgent(t, app).answer("w1", "Because.")
 	app.queue = make(chan func(), 64)
-	parent := addWalk(app.rev, "", 0, "")
-	deeper := addWalk(app.rev, parent.ID, 0, "")
-	app.askAbout(parentOf(app.rev, deeper.ID), stepAt(app.rev, deeper.ID, 0))
+	parent := addWalk(app.rev.Get(), "", 0, "")
+	deeper := addWalk(app.rev.Get(), parent.ID, 0, "")
+	app.askAbout(parentOf(app.rev.Get(), deeper.ID), stepAt(app.rev.Get(), deeper.ID, 0))
 	app.regenerate(parent.ID)
 	pump(t, app, "the regenerated walk", func() bool { return !app.busy(parent.ID) })
-	if app.rev.Walk(deeper.ID) != nil || app.questionOpen() {
-		t.Errorf("deeper walk kept %v, panel open %v", app.rev.Walk(deeper.ID) != nil, app.questionOpen())
+	if app.rev.Get().Walk(deeper.ID) != nil || app.questionOpen() {
+		t.Errorf("deeper walk kept %v, panel open %v", app.rev.Get().Walk(deeper.ID) != nil, app.questionOpen())
 	}
 }
 
@@ -1966,11 +1966,11 @@ func TestRegenerateClosesAskPanelOfItsStepWalk(t *testing.T) {
 // the reply box of two questions: each text comes back with its target.
 func TestQuestionDraftsPerTarget(t *testing.T) {
 	app := newTestApp(t)
-	app.rev.Overview = &review.Overview{ID: "ov", Agent: agent.Claude, Generated: time.Now(), Walk: &review.Walkthrough{
+	app.rev.Get().Overview = &review.Overview{ID: "ov", Agent: agent.Claude, Generated: time.Now(), Walk: &review.Walkthrough{
 		Summary: "s", Steps: []review.Step{{ID: "s1", Title: "One", Text: "t"}, {ID: "s2", Title: "Two", Text: "t"}},
 	}}
-	q1 := addWalk(app.rev, "", 0, "First?")
-	q2 := addWalk(app.rev, "", 1, "Second?")
+	q1 := addWalk(app.rev.Get(), "", 0, "First?")
+	q2 := addWalk(app.rev.Get(), "", 1, "Second?")
 	tt := ui.NewTester(app.view, 1400, 900)
 	// shown is the text of the focused box, read through the clipboard.
 	shown := func(open func()) string {
@@ -1988,8 +1988,8 @@ func TestQuestionDraftsPerTarget(t *testing.T) {
 		open func()
 		text string
 	}{
-		{func() { app.askAbout(parentOf(app.rev, ""), stepAt(app.rev, "", 0)) }, "draft of step one"},
-		{func() { app.askAbout(parentOf(app.rev, ""), stepAt(app.rev, "", 1)) }, "draft of step two"},
+		{func() { app.askAbout(parentOf(app.rev.Get(), ""), stepAt(app.rev.Get(), "", 0)) }, "draft of step one"},
+		{func() { app.askAbout(parentOf(app.rev.Get(), ""), stepAt(app.rev.Get(), "", 1)) }, "draft of step two"},
 		{func() { app.openQuestion(q1.ID) }, "reply to the first"},
 		{func() { app.openQuestion(q2.ID) }, "reply to the second"},
 	}
@@ -2023,7 +2023,7 @@ func TestKeyboardNavigation(t *testing.T) {
 	app.goTo(page{kind: kindFeedback})
 
 	app.newThread(review.Anchor{Kind: review.AnchorFile, File: "cache/cache.go"})
-	app.rev.Thread(app.threadID()).Messages = []review.Message{{Role: review.RoleUser, Text: "x"}}
+	app.rev.Get().Thread(app.threadID()).Messages = []review.Message{{Role: review.RoleUser, Text: "x"}}
 	app.toggleLog()
 	app.changed()
 	tt.Frame()
@@ -2186,7 +2186,7 @@ func TestSpentContext(t *testing.T) {
 
 func TestFlatFiles(t *testing.T) {
 	app := newTestApp(t)
-	app.rev.Overview = &review.Overview{ID: "ov", Markdown: "x", Groups: []review.Group{
+	app.rev.Get().Overview = &review.Overview{ID: "ov", Markdown: "x", Groups: []review.Group{
 		{Title: "Cache keys", Files: []string{"cache/cache.go"}}, {Title: "API", Files: []string{"api/handler.go"}},
 	}}
 	tt := ui.NewTester(app.view, 1300, 800)
@@ -2295,7 +2295,7 @@ func TestSelectLineRange(t *testing.T) {
 	}
 	check := func(how string) {
 		t.Helper()
-		th := app.rev.Thread(app.threadID())
+		th := app.rev.Get().Thread(app.threadID())
 		if th == nil || th.Anchor.Start != 1 || th.Anchor.End != 3 {
 			t.Errorf("thread from %s = %+v", how, th)
 		}
@@ -2326,7 +2326,7 @@ func TestSelectLineRange(t *testing.T) {
 // files from the sidebar.
 func TestViewedFiles(t *testing.T) {
 	app := newTestApp(t)
-	app.rev.Overview = &review.Overview{ID: "ov", Markdown: "x", Groups: []review.Group{
+	app.rev.Get().Overview = &review.Overview{ID: "ov", Markdown: "x", Groups: []review.Group{
 		{Title: "Cache keys", Files: []string{"cache/cache.go"}}, {Title: "API", Files: []string{"api/handler.go"}},
 	}}
 	app.goTo(page{kindGroup, "Cache keys"})
@@ -2336,8 +2336,8 @@ func TestViewedFiles(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if !app.rev.Viewed["cache/cache.go"] || !tt.HasText("Mark all as not viewed") {
-		t.Fatalf("viewed = %v", app.rev.Viewed)
+	if !app.rev.Get().Viewed["cache/cache.go"] || !tt.HasText("Mark all as not viewed") {
+		t.Fatalf("viewed = %v", app.rev.Get().Viewed)
 	}
 	if err := tt.Click("Hide viewed files"); err != nil {
 		t.Fatal(err)
@@ -2363,7 +2363,7 @@ func TestViewedFiles(t *testing.T) {
 	if shows(tt, "handler.go") || shows(tt, "API") {
 		t.Errorf("group page: %q", tt.Texts())
 	}
-	app.rev.Viewed["api/handler.go"] = false
+	app.rev.Get().Viewed["api/handler.go"] = false
 
 	// The open file leaves the sidebar too when it is marked viewed.
 	app.goTo(page{kindFile, "api/handler.go"})
@@ -2373,17 +2373,17 @@ func TestViewedFiles(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if !app.rev.Viewed["api/handler.go"] || shows(tt, "API") || !tt.HasText("All files are viewed.") {
+	if !app.rev.Get().Viewed["api/handler.go"] || shows(tt, "API") || !tt.HasText("All files are viewed.") {
 		t.Errorf("open file: %q", tt.Texts())
 	}
 
 	// Previous file steps from the hidden open file.
-	app.rev.Viewed["cache/cache.go"] = false
+	app.rev.Get().Viewed["cache/cache.go"] = false
 	app.stepFile(-1)
 	if app.page() != (page{kindFile, "cache/cache.go"}) {
 		t.Errorf("previous file: %q", app.page().String())
 	}
-	app.rev.Viewed["cache/cache.go"] = true
+	app.rev.Get().Viewed["cache/cache.go"] = true
 	app.changed()
 	tt.Frame()
 
@@ -2400,7 +2400,7 @@ func TestViewedFiles(t *testing.T) {
 // and hides its files with the chevron.
 func TestGroupItem(t *testing.T) {
 	app := newTestApp(t)
-	app.rev.Overview = &review.Overview{ID: "ov", Markdown: "x", Groups: []review.Group{
+	app.rev.Get().Overview = &review.Overview{ID: "ov", Markdown: "x", Groups: []review.Group{
 		{Title: "Cache keys", Files: []string{"cache/cache.go"}}, {Title: "API", Files: []string{"api/handler.go"}},
 	}}
 	tt := ui.NewTester(app.view, 1300, 800)
@@ -2583,8 +2583,8 @@ func TestCommandPalette(t *testing.T) {
 	tt.Frame()
 	tt.Key(0, ui.KeyEnter)
 	tt.Frame()
-	if app.palette.Open.Peek() || !app.rev.Viewed["api/handler.go"] {
-		t.Fatalf("open = %v, viewed = %v", app.palette.Open.Peek(), app.rev.Viewed)
+	if app.palette.Open.Peek() || !app.rev.Get().Viewed["api/handler.go"] {
+		t.Fatalf("open = %v, viewed = %v", app.palette.Open.Peek(), app.rev.Get().Viewed)
 	}
 	if got := app.store.LoadConfig().RecentCommands; len(got) == 0 || got[0] != "mark-viewed" {
 		t.Errorf("recent = %q", got)
@@ -2796,7 +2796,7 @@ func TestShortcutSettings(t *testing.T) {
 	tt.Frame()
 	tt.Key(ui.Cmd|ui.Shift, ui.KeyY)
 	tt.Frame()
-	if !app.rev.Viewed["api/handler.go"] {
+	if !app.rev.Get().Viewed["api/handler.go"] {
 		t.Error("the shortcut did not mark the file viewed")
 	}
 	// Also while the focus is in a text field.
@@ -2812,8 +2812,8 @@ func TestShortcutSettings(t *testing.T) {
 	tt.Frame()
 	tt.Key(ui.Cmd|ui.Shift, ui.KeyU)
 	tt.Frame()
-	if !app.rev.Viewed["api/handler.go"] || app.draft(app.threadID()).Peek() != "hello" {
-		t.Errorf("in a field: viewed %v, draft %q", app.rev.Viewed, app.draft(app.threadID()).Peek())
+	if !app.rev.Get().Viewed["api/handler.go"] || app.draft(app.threadID()).Peek() != "hello" {
+		t.Errorf("in a field: viewed %v, draft %q", app.rev.Get().Viewed, app.draft(app.threadID()).Peek())
 	}
 }
 
@@ -2821,7 +2821,7 @@ func TestShortcutSettings(t *testing.T) {
 // then shows them with the files of the code snippets already read.
 func TestScopeShowsAtOnce(t *testing.T) {
 	app := newTestApp(t)
-	app.rev.Overview = &review.Overview{ID: "ov", Walk: &review.Walkthrough{Summary: "s", Steps: []review.Step{
+	app.rev.Get().Overview = &review.Overview{ID: "ov", Walk: &review.Walkthrough{Summary: "s", Steps: []review.Step{
 		{ID: "s1", Title: "A", Text: "a", Refs: []review.Ref{{File: "api/handler.go", Start: 1, End: 2}}},
 	}}}
 	app.queue = make(chan func(), 64)
@@ -2862,8 +2862,8 @@ func TestScopeLoadsInOrder(t *testing.T) {
 	app.openRepo(app.repo.Get().Root)
 	app.setScope(commit)
 	waitLoad(t, app, "the commit")
-	if app.scope.Get() != commit || app.rev.Scope != commit {
-		t.Fatalf("scope %+v, review of %+v", app.scope.Get(), app.rev.Scope)
+	if app.scope.Get() != commit || app.rev.Get().Scope != commit {
+		t.Fatalf("scope %+v, review of %+v", app.scope.Get(), app.rev.Get().Scope)
 	}
 
 	uncommitted := gitx.Scope{Kind: gitx.ScopeUncommitted}
@@ -2983,7 +2983,7 @@ func TestOverlayFocus(t *testing.T) {
 // the pointer is over the card.
 func TestReviewGroupOnHover(t *testing.T) {
 	app := newTestApp(t)
-	app.rev.Overview = &review.Overview{ID: "ov", Markdown: "x", Groups: []review.Group{
+	app.rev.Get().Overview = &review.Overview{ID: "ov", Markdown: "x", Groups: []review.Group{
 		{Title: "Cache keys", Files: []string{"cache/cache.go"}}, {Title: "API", Files: []string{"api/handler.go"}},
 	}}
 	tt := ui.NewTester(app.view, 1300, 800)
@@ -3043,7 +3043,7 @@ func TestFocusPage(t *testing.T) {
 // of their groups, and marks them all viewed.
 func TestAllFiles(t *testing.T) {
 	app := newTestApp(t)
-	app.rev.Overview = &review.Overview{ID: "ov", Markdown: "x", Groups: []review.Group{
+	app.rev.Get().Overview = &review.Overview{ID: "ov", Markdown: "x", Groups: []review.Group{
 		{Title: "Cache keys", Files: []string{"cache/cache.go"}}, {Title: "API", Files: []string{"api/handler.go"}},
 	}}
 	tt := ui.NewTester(app.view, 1300, 800)
@@ -3071,8 +3071,8 @@ func TestAllFiles(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if !app.rev.Viewed["cache/cache.go"] || !app.rev.Viewed["api/handler.go"] {
-		t.Errorf("viewed %v", app.rev.Viewed)
+	if !app.rev.Get().Viewed["cache/cache.go"] || !app.rev.Get().Viewed["api/handler.go"] {
+		t.Errorf("viewed %v", app.rev.Get().Viewed)
 	}
 
 	app.cfg.Update(func(cfg *store.Config) { cfg.FlatFiles = true })
@@ -3102,13 +3102,13 @@ func TestFoldFileCards(t *testing.T) {
 		tt.Frame()
 	}
 	click("Viewed")
-	if !app.rev.Viewed[app.fileNames()[0]] || diffs() != 1 {
+	if !app.rev.Get().Viewed[app.fileNames()[0]] || diffs() != 1 {
 		t.Fatalf("viewed card not folded; texts %q", tt.Texts())
 	}
 	snapshot(t, tt, "folded-card")
 	app.runOn("mark-not-viewed", app.fileNames()[0])
 	tt.Frame()
-	if app.rev.Viewed[app.fileNames()[0]] || diffs() != 2 {
+	if app.rev.Get().Viewed[app.fileNames()[0]] || diffs() != 2 {
 		t.Fatalf("not viewed card folded; texts %q", tt.Texts())
 	}
 	click("Fold")
@@ -3281,7 +3281,7 @@ func TestEarlierReviewPage(t *testing.T) {
 	tt := ui.NewTester(app.view, 1300, 900)
 	tt.Frame()
 	if !tt.HasText("Other change.") || !tt.HasText("Earlier reviews") {
-		t.Fatalf("archived %v; texts %q", app.reviews.Earlier(), tt.Texts())
+		t.Fatalf("archived %v; texts %q", app.reviews.Get().Earlier(), tt.Texts())
 	}
 
 	if label, ok := tt.Find("Lower-case keys."); ok {
@@ -3394,7 +3394,7 @@ func TestCommitRowShowsOverviewState(t *testing.T) {
 	commit := gitx.Scope{Kind: gitx.ScopeCommit, Commit: app.commits.Get().rows[0].SHA}
 	app.setScope(commit)
 	waitLoad(t, app, "the commit")
-	rev := app.rev
+	rev := app.rev.Get()
 	overviewOf := func() targetState { return app.targets.state(rev, review.TargetOverview) }
 	app.generateOverview()
 	app.setScope(gitx.Scope{Kind: gitx.ScopeUncommitted})
@@ -3412,7 +3412,7 @@ func TestCommitRowShowsOverviewState(t *testing.T) {
 	}
 	tt.Frame()
 	snapshot(t, tt, "commit-row-ready")
-	if app.targets.unseenIn(app.rev) {
+	if app.targets.unseenIn(app.rev.Get()) {
 		t.Error("the uncommitted changes have an unseen answer")
 	}
 	app.setScope(commit)

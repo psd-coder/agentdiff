@@ -111,13 +111,14 @@ type app struct {
 	// picks counts the scopes chosen, so that the scope a project opens
 	// on does not replace one the user chose while it was read.
 	picks  int
-	rev    *review.Review
+	rev    *ui.Signal[*review.Review]
 	loader *scopeLoader
 	loaded *ui.Signal[*perLoad]
 	// grouped caches groups, which a frame reads several times.
 	grouped groupsCache
 
-	reviews   *continuity.Reviews
+	// reviews wakes its readers after every change of a review.
+	reviews   *ui.Signal[*continuity.Reviews]
 	logOpen   *ui.Signal[bool]
 	logTarget *ui.Signal[string]
 	// logVersion is the overview version whose runs the log shows while
@@ -292,7 +293,8 @@ func newApp(storage store.Store) *app {
 		version:        ui.NewSignal(0),
 		startAgent:     agent.Run,
 		perReview:      newPerReview(),
-		reviews:        continuity.New(storage),
+		reviews:        ui.NewSignal(continuity.New(storage)),
+		rev:            ui.NewSignal[*review.Review](nil),
 		logPct:         ui.NewSignal[float32](logPercent),
 		drafts:         map[string]*ui.Signal[string]{},
 		logs:           ui.NewStore(map[*review.Review][]*logRun{}),
@@ -332,7 +334,7 @@ func newApp(storage store.Store) *app {
 	app.palette.Label, app.palette.Placeholder, app.palette.EmptyText = "Command palette", "Type a command", "No commands match"
 	app.codeColors, app.md = app.codeTheme()
 	app.runner = newRunner(app.stream, app.saveReviewOf)
-	app.loader = newScopeLoader(app.reviews, app.async, app.update, app)
+	app.loader = newScopeLoader(app.reviews.Get(), app.async, app.update, app)
 	app.targets = newTargets(app.runner, app.onScreen)
 	markUnseen := app.runner.onEnd
 	app.runner.onEnd = func(key runKey, ahead bool) {
@@ -558,7 +560,8 @@ func (app *app) checkedOut(branch string, branches []string) {
 	var to gitx.Scope
 	var same bool
 	app.cmpr.Update(func(cmpr *comparison) { to, same = cmpr.checkedOut(branch, branches, app.scope.Get()) })
-	if same && app.reviews.Rescope(app.rev, to) {
+	if same && app.reviews.Get().Rescope(app.rev.Get(), to) {
+		app.reviews.Notify()
 		app.scope.Set(to)
 	}
 	app.loadCommits()
@@ -646,9 +649,10 @@ func (app *app) enterScope(scope gitx.Scope, rev *review.Review) {
 	if app.leaveReview() {
 		app.saveReview()
 	}
-	app.reviews.ClearAdopted()
+	app.reviews.Get().ClearAdopted()
+	app.reviews.Notify()
 	app.scope.Set(scope)
-	app.rev = rev
+	app.rev.Set(rev)
 	app.targets.seen(rev, review.TargetOverview)
 }
 
@@ -656,9 +660,9 @@ func (app *app) enterScope(scope gitx.Scope, rev *review.Review) {
 // Until they land the window keeps what it shows, under a spinner. A new
 // scope opens with its own review on its overview.
 func (app *app) load(scope gitx.Scope, fresh bool) {
-	rev, page := app.rev, app.page()
+	rev, page := app.rev.Get(), app.page()
 	if fresh {
-		rev, page = app.reviews.Of(app.repo.Get().Root, scope), overview
+		rev, page = app.reviews.Get().Of(app.repo.Get().Root, scope), overview
 	}
 	if !app.loader.shown {
 		if fresh {
@@ -670,6 +674,7 @@ func (app *app) load(scope gitx.Scope, fresh bool) {
 		repo: app.repo.Get(), scopeLoad: scopeLoad{scope, fresh}, rev: rev,
 		first: app.firstPaint(rev, page, fresh),
 	})
+	app.reviews.Notify()
 }
 
 // scopeLanded shows the changes a load read.
@@ -681,7 +686,7 @@ func (app *app) scopeLanded(ld landing) {
 	if app.loaded.Get().loadErr != "" {
 		return
 	}
-	app.settle(ld.cont.Decide(app.rev, app.runner.reviewBusy))
+	app.settle(ld.cont.Decide(app.rev.Get(), app.runner.reviewBusy))
 	for p, c := range ld.first {
 		if app.loaded.Get().diffs[p] != nil {
 			app.setContents(c.change, c.oldText, c.newText, c.err)
@@ -692,7 +697,10 @@ func (app *app) scopeLanded(ld landing) {
 	app.leaveGone()
 }
 
-func (app *app) commitsLocated(movedTo string) { app.loaded.Get().movedTo.Set(movedTo) }
+func (app *app) commitsLocated(movedTo string) {
+	app.loaded.Get().movedTo.Set(movedTo)
+	app.reviews.Notify()
+}
 
 // fileRead shows a file a load read after it landed: a changed file, or
 // a file outside the changes that a code snippet shows.
@@ -759,7 +767,8 @@ func (app *app) settle(out continuity.Outcome) {
 			app.saved(app.store.SaveReview(old))
 		}
 	}
-	app.rev = out.Rev
+	app.rev.Set(out.Rev)
+	app.reviews.Notify()
 	if out.Err != nil {
 		app.saveErr.Set(out.Err.Error())
 	}
@@ -768,7 +777,7 @@ func (app *app) settle(out continuity.Outcome) {
 // restoreArchived brings an archived review back to the uncommitted
 // scope, which keeps it from then on.
 func (app *app) restoreArchived(earlier *continuity.Earlier) {
-	app.showNext(app.reviews.Restore(earlier, app.rev, app.runner.reviewBusy), "Could not restore the review")
+	app.showNext(app.reviews.Get().Restore(earlier, app.rev.Get(), app.runner.reviewBusy), "Could not restore the review")
 }
 
 // moveArchived moves an archived review to the commit that probably
@@ -776,11 +785,11 @@ func (app *app) restoreArchived(earlier *continuity.Earlier) {
 // opens the commit.
 func (app *app) moveArchived(earlier *continuity.Earlier) {
 	to := gitx.Scope{Kind: gitx.ScopeCommit, Commit: earlier.Probably}
-	app.showNext(app.reviews.MoveTo(app.repo.Get().Root, earlier, to, app.runner.reviewBusy), "Could not move the review")
+	app.showNext(app.reviews.Get().MoveTo(app.repo.Get().Root, earlier, to, app.runner.reviewBusy), "Could not move the review")
 }
 
 func (app *app) deleteArchived(earlier *continuity.Earlier) {
-	app.showNext(app.reviews.Delete(app.repo.Get().Root, earlier), "Could not delete the review")
+	app.showNext(app.reviews.Get().Delete(app.repo.Get().Root, earlier), "Could not delete the review")
 }
 
 // showNext shows what an action on an archived review did. When the
@@ -793,6 +802,7 @@ func (app *app) showNext(next continuity.Next, failed string) {
 	} else if next.Err != nil {
 		app.showError(failed, next.Err)
 	}
+	app.reviews.Notify()
 	if next.Left {
 		app.leaveGone()
 	}
@@ -842,7 +852,7 @@ func (app *app) keepSnippets() bool {
 		return false
 	}
 	kept := false
-	app.rev.EachRef(func(r *review.Ref) {
+	app.rev.Get().EachRef(func(r *review.Ref) {
 		if len(r.Code) > 0 {
 			return
 		}
@@ -880,7 +890,7 @@ func (app *app) fileOrder() []string {
 
 // listed tells whether the sidebar lists the file.
 func (app *app) listed(file string) bool {
-	return !app.cfg.Get().HideViewed || !app.rev.Viewed[file]
+	return !app.cfg.Get().HideViewed || !app.rev.Get().Viewed[file]
 }
 
 // setViewed marks the files viewed and folds them, or marks them not
@@ -892,7 +902,7 @@ func (app *app) setViewed(files []string, viewed bool) {
 		}
 	})
 	for _, f := range files {
-		app.rev.Viewed[f] = viewed
+		app.rev.Get().Viewed[f] = viewed
 	}
 	app.saveReview()
 }
@@ -905,7 +915,7 @@ func (app *app) isFolded(file string) bool {
 	if diff := app.loaded.Get().diffs[file]; diff != nil && diff.change.Additions+diff.change.Deletions > bigFileLines {
 		return true
 	}
-	return app.rev.Viewed[file]
+	return app.rev.Get().Viewed[file]
 }
 
 func (app *app) setFolded(file string, folded bool) {
@@ -916,8 +926,8 @@ func (app *app) setFolded(file string, folded bool) {
 // not change the slice they get.
 func (app *app) groups() []review.Group {
 	var from []review.Group
-	if app.rev.Overview != nil {
-		from = app.rev.Overview.Groups
+	if app.rev.Get().Overview != nil {
+		from = app.rev.Get().Overview.Groups
 	}
 	if cache := &app.grouped; sameSlice(cache.from, from) && sameSlice(cache.files, app.loaded.Get().files) {
 		return cache.groups
@@ -978,14 +988,15 @@ func sameSlice[Element any](first, second []Element) bool {
 // startOver forgets the review of the current scope: its overview,
 // threads and viewed files.
 func (app *app) startOver() {
-	rev, err := app.reviews.StartOver(app.repo.Get().Root, app.scope.Get())
+	rev, err := app.reviews.Get().StartOver(app.repo.Get().Root, app.scope.Get())
 	if err != nil {
 		app.showError("Could not start the review over", err)
 		return
 	}
-	app.release(app.rev)
+	app.release(app.rev.Get())
 	app.leaveReview()
-	app.rev = rev
+	app.rev.Set(rev)
+	app.reviews.Notify()
 	app.drafts = map[string]*ui.Signal[string]{}
 }
 
@@ -1033,20 +1044,31 @@ func (app *app) showError(message string, err error) {
 	}()
 }
 
+// saveReview shows and saves a change of the review on screen.
 func (app *app) saveReview() {
-	if app.rev != nil {
-		app.saveReviewOf(app.rev)
+	if rev := app.rev.Get(); rev != nil {
+		app.saveReviewOf(rev)
 	}
 }
 
-// saveReviewOf saves r while it is the review of its scope. A review that
-// was started over or replaced is obsolete, and a late agent answer must
-// not write it back.
+// reviewChanged shows a change of rev, which its views do not see by
+// themselves: rev is the same pointer before and after it.
+func (app *app) reviewChanged(rev *review.Review) {
+	app.reviews.Notify()
+	if rev == app.rev.Get() {
+		app.rev.Notify()
+	}
+}
+
+// saveReviewOf shows a change of rev, and saves rev while it is the review
+// of its scope. A review that was started over or replaced is obsolete,
+// and a late agent answer must not write it back.
 func (app *app) saveReviewOf(rev *review.Review) {
-	if app.reviews.Obsolete(rev) {
+	app.reviewChanged(rev)
+	if app.reviews.Get().Obsolete(rev) {
 		return
 	}
-	if rev == app.rev {
+	if rev == app.rev.Get() {
 		app.keepSnippets()
 	}
 	app.saved(app.store.SaveReview(rev))
@@ -1085,14 +1107,15 @@ func (app *app) openThread(id string) {
 // it dropped one.
 func (app *app) closeEmptyThread(keep string) bool {
 	id := app.threadID()
-	if id == "" || id == keep || app.rev == nil {
+	if id == "" || id == keep || app.rev.Get() == nil {
 		return false
 	}
-	thread := app.rev.Thread(id)
+	thread := app.rev.Get().Thread(id)
 	if thread == nil || len(thread.Messages) > 0 {
 		return false
 	}
-	app.rev.DeleteThread(thread.ID)
+	app.rev.Get().DeleteThread(thread.ID)
+	app.reviewChanged(app.rev.Get())
 	delete(app.drafts, thread.ID)
 	return true
 }
@@ -1107,7 +1130,8 @@ func (app *app) leaveReview() bool {
 }
 
 func (app *app) newThread(anchor review.Anchor) {
-	thread := app.rev.AddThread(anchor)
+	thread := app.rev.Get().AddThread(anchor)
+	app.reviewChanged(app.rev.Get())
 	app.openThread(thread.ID)
 }
 

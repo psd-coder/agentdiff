@@ -14,20 +14,20 @@ import (
 func (app *app) versionOn(page page) *review.Overview {
 	id := page.key
 	if page.kind == kindWalk {
-		id = app.rev.VersionOf(page.key)
+		id = app.rev.Get().VersionOf(page.key)
 	} else if page.kind != kindOverview {
 		id = ""
 	}
-	if ov := app.rev.OverviewOf(id); ov != nil {
+	if ov := app.rev.Get().OverviewOf(id); ov != nil {
 		return ov
 	}
-	return app.rev.Overview
+	return app.rev.Get().Overview
 }
 
 // versionPage is the Overview page of a version: the plain Overview for
 // the latest one, so that it follows a regenerate.
 func (app *app) versionPage(ov *review.Overview) page {
-	if ov == nil || ov == app.rev.Overview {
+	if ov == nil || ov == app.rev.Get().Overview {
 		return overview
 	}
 	return page{kindOverview, ov.ID}
@@ -35,8 +35,8 @@ func (app *app) versionPage(ov *review.Overview) page {
 
 // earlierVersion reports whether id is an earlier version of the overview.
 func (app *app) earlierVersion(id string) bool {
-	ov := app.rev.OverviewOf(id)
-	return ov != nil && ov != app.rev.Overview
+	ov := app.rev.Get().OverviewOf(id)
+	return ov != nil && ov != app.rev.Get().Overview
 }
 
 // targetVersion is the earlier version on screen, for the commands that
@@ -64,7 +64,7 @@ func (app *app) targetOverviewLog() (string, bool) {
 // version also takes the runs after it, as a regenerate that failed or
 // that still writes.
 func (app *app) runOfVersion(started time.Time, version string) bool {
-	versions := app.rev.Versions()
+	versions := app.rev.Get().Versions()
 	index := slices.IndexFunc(versions, func(ov *review.Overview) bool { return ov.ID == version })
 	if index < 0 {
 		index = len(versions) - 1
@@ -123,8 +123,8 @@ func versionLabels(versions []*review.Overview, latest *review.Overview) []strin
 // writes ahead, or that wait in the queue to be written.
 func (app *app) aheadOf(version string) []string {
 	var ids []string
-	for _, target := range app.runner.aheadTargets(app.rev) {
-		if app.rev.VersionOf(target) == version {
+	for _, target := range app.runner.aheadTargets(app.rev.Get()) {
+		if app.rev.Get().VersionOf(target) == version {
 			ids = append(ids, target)
 		}
 	}
@@ -135,10 +135,10 @@ func (app *app) aheadOf(version string) []string {
 // and deletes those without an answer, so a later Go deeper starts anew.
 func (app *app) stopAhead(version string) {
 	ids := app.aheadOf(version)
-	app.runner.stop(app.rev, ids...)
+	app.runner.stop(app.rev.Get(), ids...)
 	for _, id := range ids {
-		if walk := app.rev.Walk(id); walk != nil && walk.Content == nil && walk.Markdown == "" {
-			app.rev.DeleteWalk(id)
+		if walk := app.rev.Get().Walk(id); walk != nil && walk.Content == nil && walk.Markdown == "" {
+			app.rev.Get().DeleteWalk(id)
 		}
 	}
 	app.closeGoneQuestion()
@@ -149,10 +149,10 @@ func (app *app) stopAhead(version string) {
 // confirmDeleteVersion deletes an earlier version of the overview with
 // the walks under it, after the user confirms. Threads stay.
 func (app *app) confirmDeleteVersion(id string) {
-	rev := app.rev
+	rev := app.rev.Get()
 	ov := rev.OverviewOf(id)
 	app.confirm(fmt.Sprintf("Delete overview v%d?", ov.Version), "Its deeper walkthroughs and the questions about it are deleted too. Comments stay.", "Delete", func() {
-		if app.rev != rev || !app.earlierVersion(id) {
+		if app.rev.Get() != rev || !app.earlierVersion(id) {
 			return
 		}
 		var walks []string
@@ -173,5 +173,5 @@ func (app *app) confirmDeleteVersion(id string) {
 // versionsAhead lists the earlier versions whose walks the app still
 // writes ahead, oldest first.
 func (app *app) versionsAhead() []*review.Overview {
-	return slices.DeleteFunc(slices.Clone(app.rev.Previous), func(ov *review.Overview) bool { return len(app.aheadOf(ov.ID)) == 0 })
+	return slices.DeleteFunc(slices.Clone(app.rev.Get().Previous), func(ov *review.Overview) bool { return len(app.aheadOf(ov.ID)) == 0 })
 }

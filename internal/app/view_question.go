@@ -40,7 +40,7 @@ func (app *app) closeQuestion() {
 // closeGoneQuestion closes the side panel when the walk or the step it
 // asks about, or the question it shows, was deleted.
 func (app *app) closeGoneQuestion() {
-	if target := app.asking(); target != nil && app.askGone(*target) || app.questionID() != "" && app.rev.Walk(app.questionID()) == nil {
+	if target := app.asking(); target != nil && app.askGone(*target) || app.questionID() != "" && app.rev.Get().Walk(app.questionID()) == nil {
 		app.closeQuestion()
 	}
 }
@@ -48,10 +48,10 @@ func (app *app) closeGoneQuestion() {
 // askGone reports whether the parent of a new question, or its step, is
 // no longer in the review.
 func (app *app) askGone(target askTarget) bool {
-	if app.rev.Walk(target.parent) == nil && app.rev.OverviewOf(target.parent) == nil {
+	if app.rev.Get().Walk(target.parent) == nil && app.rev.Get().OverviewOf(target.parent) == nil {
 		return true
 	}
-	_, ok := app.rev.FindStep(target.parent, target.stepID)
+	_, ok := app.rev.Get().FindStep(target.parent, target.stepID)
 	return target.stepID != "" && !ok
 }
 
@@ -62,28 +62,28 @@ func (app *app) questionDraftKey(walk *review.Walk, target askTarget) string {
 	if walk != nil {
 		return "question:" + walk.ID
 	}
-	return fmt.Sprintf("ask:%s\x00%s:%s:%s", app.rev.Repo, app.rev.Scope.Key(), target.parent, target.stepID)
+	return fmt.Sprintf("ask:%s\x00%s:%s:%s", app.rev.Peek().Repo, app.rev.Peek().Scope.Key(), target.parent, target.stepID)
 }
 
 func (app *app) questionOpen() bool {
 	id := app.questionID()
-	return app.asking() != nil || (id != "" && app.rev.Walk(id) != nil)
+	return app.asking() != nil || (id != "" && app.rev.Get().Walk(id) != nil)
 }
 
 // targetLabel names what a question is about. A question on an earlier
 // version of the overview names the version first.
 func (app *app) targetLabel(parent, stepID string) string {
 	label := "the whole change set"
-	if step, ok := app.rev.FindStep(parent, stepID); ok {
+	if step, ok := app.rev.Get().FindStep(parent, stepID); ok {
 		label = step.Title
-	} else if walk := app.rev.Walk(parent); walk != nil {
-		label = app.rev.WalkTitle(walk)
+	} else if walk := app.rev.Get().Walk(parent); walk != nil {
+		label = app.rev.Get().WalkTitle(walk)
 	}
 	version := parent
-	if app.rev.Walk(parent) != nil {
-		version = app.rev.VersionOf(parent)
+	if app.rev.Get().Walk(parent) != nil {
+		version = app.rev.Get().VersionOf(parent)
 	}
-	if ov := app.rev.OverviewOf(version); ov != nil && ov != app.rev.Overview {
+	if ov := app.rev.Get().OverviewOf(version); ov != nil && ov != app.rev.Get().Overview {
 		return fmt.Sprintf("Overview v%d › %s", ov.Version, label)
 	}
 	return label
@@ -93,8 +93,8 @@ func (app *app) targetLabel(parent, stepID string) string {
 // target, or asks a new question for "".
 func (app *app) questionPanel(id string, target askTarget) {
 	title := live(app, func() string {
-		if walk := app.rev.Walk(id); walk != nil {
-			return app.rev.WalkTitle(walk)
+		if walk := app.rev.Get().Walk(id); walk != nil {
+			return app.rev.Get().WalkTitle(walk)
 		}
 		return "New question"
 	})
@@ -134,7 +134,7 @@ func (app *app) questionPanel(id string, target askTarget) {
 		if id != "" {
 			panelFooter().Children(func() {
 				smallCaption(live(app, func() string {
-					walk := app.rev.Walk(id)
+					walk := app.rev.Get().Walk(id)
 					return writtenBy(walk.Agent, walk.Model, walk.Generated)
 				})).Style(style.Grow(1))
 				app.cmdButton("delete-question", id, "Delete")
@@ -152,9 +152,9 @@ type turnItem struct {
 }
 
 func (app *app) turnItems(id string) []turnItem {
-	walk := app.rev.Walk(id)
+	walk := app.rev.Get().Walk(id)
 	turns := walk.Turns()
-	running := app.runner.run(app.rev, id) != nil
+	running := app.runner.run(app.rev.Get(), id) != nil
 	items := make([]turnItem, len(turns))
 	for i, turn := range turns {
 		items[i] = turnItem{i, turn, running && i == len(turns)-1}
@@ -167,7 +167,7 @@ func (app *app) turnItems(id string) []turnItem {
 func (app *app) earlierQuestions(target askTarget) {
 	read := func() []string {
 		var ids []string
-		for _, w := range app.rev.WalksOn(target.parent, target.stepID) {
+		for _, w := range app.rev.Get().WalksOn(target.parent, target.stepID) {
 			if w.Question != "" {
 				ids = append(ids, w.ID)
 			}
@@ -246,11 +246,11 @@ func (app *app) questionComposer(id string, target askTarget) {
 		case id == "":
 			app.askQuestion(target.parent, target.stepID, text)
 		default:
-			app.askMore(app.rev, app.rev.Walk(id), text)
+			app.askMore(app.rev.Get(), app.rev.Get().Walk(id), text)
 		}
 		return true
 	}
-	app.composer(app.questionDraftKey(app.rev.Walk(id), target), placeholder, send, func(draft *ui.Signal[string], submit func()) {
+	app.composer(app.questionDraftKey(app.rev.Peek().Walk(id), target), placeholder, send, func(draft *ui.Signal[string], submit func()) {
 		if id != "" {
 			app.cmdButton("stop-walk", id, "Stop")
 		}
@@ -266,7 +266,7 @@ type questionItem struct {
 
 func (app *app) questionItems() []questionItem {
 	var items []questionItem
-	for _, w := range app.rev.Walks {
+	for _, w := range app.rev.Get().Walks {
 		if w.Question == "" {
 			continue
 		}

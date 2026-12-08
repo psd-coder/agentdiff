@@ -21,11 +21,11 @@ func (app *app) logTargetLabel() string {
 	if app.logTarget.Get() == "" {
 		return "All runs"
 	}
-	switch kind, ok := app.rev.Resolve(app.logTarget.Get()); {
+	switch kind, ok := app.rev.Get().Resolve(app.logTarget.Get()); {
 	case !ok:
 		return "Thread"
 	case kind == review.KindOverview:
-		versions := app.rev.Versions()
+		versions := app.rev.Get().Versions()
 		if len(versions) < 2 {
 			return "Overview"
 		}
@@ -33,11 +33,11 @@ func (app *app) logTargetLabel() string {
 		if index < 0 {
 			index = len(versions) - 1
 		}
-		return "Overview: " + versionLabels(versions, app.rev.Overview)[index]
+		return "Overview: " + versionLabels(versions, app.rev.Get().Overview)[index]
 	case kind == review.KindWalk:
-		return app.rev.WalkTitle(app.rev.Walk(app.logTarget.Get()))
+		return app.rev.Get().WalkTitle(app.rev.Get().Walk(app.logTarget.Get()))
 	}
-	return app.rev.Thread(app.logTarget.Get()).Anchor.Label()
+	return app.rev.Get().Thread(app.logTarget.Get()).Anchor.Label()
 }
 
 // usageLabel is what the runs in the log panel spent, and its tooltip.
@@ -49,7 +49,7 @@ func (app *app) usageLabel() usageLabel {
 		return usageLabel{}
 	}
 	label, tip := agent.Count(total.Total())+" tokens processed", total.String()
-	if spent, ok := spentContext(app.logsOf(app.rev), app.inLog); ok {
+	if spent, ok := spentContext(app.logsOf(app.rev.Get()), app.inLog); ok {
 		label = agent.Count(spent) + " tokens of context"
 		tip = "The context the runs built up. A run that resumes or forks an earlier session starts with its context, so it counts only what it added.\n" + tip
 	}
@@ -59,7 +59,7 @@ func (app *app) usageLabel() usageLabel {
 func (app *app) logPanel() {
 	runs := live(app, func() []*logRun {
 		var shown []*logRun
-		for _, r := range app.logsOf(app.rev) {
+		for _, r := range app.logsOf(app.rev.Get()) {
 			if app.inLog(r) {
 				shown = append(shown, r)
 			}
@@ -95,7 +95,7 @@ func (app *app) logPanel() {
 func (app *app) logUsage() (agent.Usage, bool) {
 	var total agent.Usage
 	known := false
-	for _, r := range app.logsOf(app.rev) {
+	for _, r := range app.logsOf(app.rev.Get()) {
 		if r.info.Usage != nil && app.inLog(r) {
 			total.Add(*r.info.Usage)
 			known = true
@@ -156,7 +156,7 @@ func resumedRun(runs []*logRun, run *logRun) *logRun {
 }
 
 func (app *app) runView(run *logRun) {
-	rev := app.rev
+	rev := app.rev.Peek()
 	ui.Watch(run.open.Get, func(open, _ bool) {
 		if open {
 			app.loadRun(rev, run)
