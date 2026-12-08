@@ -65,7 +65,7 @@ func TestRegenerateWalkAfterReloadInDialog(t *testing.T) {
 	answer := "```json\n" + `{"summary": "Lower-case keys.", "steps": [{"title": "A", "text": "a"}], "groups": []}` + "\n```"
 	fake := newFakeAgent(t, app)
 	fake.answer("s1", answer)
-	app.cfg.DeeperAhead = false
+	app.cfg.Update(func(cfg *store.Config) { cfg.DeeperAhead = false })
 	app.queue = make(chan func(), 64)
 	app.generateOverview()
 	pump(t, app, "the overview", func() bool { return !app.busy(store.TargetOverview) })

@@ -11,6 +11,7 @@ import (
 
 	"github.com/psd-coder/agentdiff/internal/gitx"
 	"github.com/psd-coder/agentdiff/internal/review"
+	"github.com/psd-coder/agentdiff/internal/store"
 )
 
 const (
@@ -79,7 +80,7 @@ func (app *app) groupPage(id string) {
 func (app *app) allPage() {
 	rows := func() []pageRow {
 		rows := []pageRow{{kind: titleRow}}
-		if app.cfg.FlatFiles {
+		if app.cfg.Get().FlatFiles {
 			return app.cardRows(rows, app.fileNames())
 		}
 		for i, g := range app.groups() {
@@ -337,7 +338,7 @@ type bodyModel struct {
 }
 
 func (app *app) diffBody(diff *fileDiff, fit bool) {
-	read := func() bodyModel { return bodyModel{diff.loading, diff.err, diff.state, app.cfg.Unified} }
+	read := func() bodyModel { return bodyModel{diff.loading, diff.err, diff.state, app.cfg.Get().Unified} }
 	ui.DynamicOn(live(app, read), func(body bodyModel) {
 		switch {
 		case body.loading:
@@ -357,7 +358,7 @@ func (app *app) diffView(diff *fileDiff, unified, fit bool) {
 	if unified {
 		state.Layout = editor.DiffUnified
 	}
-	state.SplitPercent = app.cfg.DiffSplit
+	state.SplitPercent = app.cfg.Peek().DiffSplit
 	state.OnGutterButton = func(r editor.DiffLineRange) {
 		if sel, ok := state.SelectedLines(); ok && sel.Side == r.Side && sel.Start <= r.Start && r.Start <= sel.End {
 			r = sel
@@ -370,13 +371,13 @@ func (app *app) diffView(diff *fileDiff, unified, fit bool) {
 	state.RenderAnnotation = func(an editor.DiffAnnotation) {
 		ui.Column().Style(style.Padding(space(1), space(3))).Children(func() { app.threadCard(an.Key.(string)) })
 	}
-	state.Theme, state.Annotations = app.codeColors, app.annotations(file)
+	state.Theme, state.Annotations = app.codeColors.Peek(), app.annotations(file)
 	view := editor.DiffView(state).Style(style.Width(style.Fill)).ObserveInput(func(ev ui.InputEvent) {
 		if ev.Kind == ui.InputPointerUp || ev.Kind == ui.InputKeyUp {
 			app.keepSplit(state.SplitPercent)
 		}
 	})
-	ui.Watch(live(app, func() *editor.Theme { return app.codeColors }), func(colors, _ *editor.Theme) {
+	ui.Watch(app.codeColors.Get, func(colors, _ *editor.Theme) {
 		state.Theme = colors
 		state.Refresh()
 	})
@@ -414,11 +415,10 @@ func (app *app) annotations(file string) []editor.DiffAnnotation {
 // keepSplit saves where the reader moved the divider of a split diff, for
 // every diff.
 func (app *app) keepSplit(percent float32) {
-	if percent == app.cfg.DiffSplit {
+	if percent == app.cfg.Get().DiffSplit {
 		return
 	}
-	app.cfg.DiffSplit = percent
-	app.saveConfig()
+	app.editConfig(func(cfg *store.Config) { cfg.DiffSplit = percent })
 	for _, diff := range app.diffs {
 		if diff.state != nil && diff.state.SplitPercent != percent {
 			diff.state.SplitPercent = percent

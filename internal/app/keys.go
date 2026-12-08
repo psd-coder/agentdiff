@@ -7,6 +7,8 @@ import (
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
+
+	"github.com/psd-coder/agentdiff/internal/store"
 )
 
 // keyNames are the names of keys in accelerators, other than letters and
@@ -172,14 +174,18 @@ var fixedKeys = map[string]string{
 }
 
 // keymap is the shortcuts of the commands, built from the config once.
-// The keys of the standard items of the menu bar, as Copy, and the fixed
-// keys are reserved. Of two commands with the same keys in the config,
-// the one higher in the menu bar keeps them. The config keeps the
-// keymap's overrides from then on.
 func (app *app) keymap() *keymap {
-	if app.km != nil {
-		return app.km
+	if app.km == nil {
+		app.km = ui.NewStore(app.savedKeymap())
 	}
+	return app.km.Get()
+}
+
+// savedKeymap is the keymap of the config. The keys of the standard items
+// of the menu bar, as Copy, and the fixed keys are reserved. Of two
+// commands with the same keys in the config, the one higher in the menu
+// bar keeps them.
+func (app *app) savedKeymap() *keymap {
 	reserved := maps.Clone(fixedKeys)
 	var order []*command
 	var walk func(items []*mygo.MenuItem)
@@ -200,24 +206,18 @@ func (app *app) keymap() *keymap {
 			order = append(order, cm)
 		}
 	}
-	app.km = newKeymap(app.platform, order, reserved, app.cfg.Keys)
-	app.cfg.Keys = app.km.overrides()
-	return app.km
+	return newKeymap(app.platform, order, reserved, app.cfg.Peek().Keys)
 }
 
-// keysChanged saves the keys, and puts them in the menu bar.
-func (app *app) keysChanged() {
-	app.cfg.Keys = app.keymap().overrides()
-	app.saveConfig()
-	app.menuDirty = true
-}
-
-// updateMenu puts the keys changed since the last call in the menu bar.
-func (app *app) updateMenu() {
-	if app.menuDirty && app.win != nil {
+// editKeys changes the shortcuts with fn, saves them and puts them in the
+// menu bar.
+func (app *app) editKeys(fn func(keymap *keymap)) {
+	saved := app.keymap()
+	app.km.Update(func(keymap **keymap) { fn(*keymap) })
+	app.editConfig(func(cfg *store.Config) { cfg.Keys = saved.overrides() })
+	if app.win != nil {
 		mygo.App.SetMenu(app.menu())
 	}
-	app.menuDirty = false
 }
 
 // keyCommand is a command the menu bar does not hold, with its keys.

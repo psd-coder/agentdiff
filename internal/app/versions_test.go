@@ -34,7 +34,7 @@ func writeOverview(t *testing.T, app *app, fake *fakeAgent, session, answer stri
 func TestRegenerateKeepsTheEarlierVersion(t *testing.T) {
 	app := newTestApp(t)
 	app.queue = make(chan func(), 64)
-	app.cfg.DeeperAhead = false
+	app.cfg.Update(func(cfg *store.Config) { cfg.DeeperAhead = false })
 	app.askConfirm = func(message, _, _ string, _ func()) { t.Errorf("asked %q", message) }
 	fake := newFakeAgent(t, app)
 	first := writeOverview(t, app, fake, "v1", overviewAnswer("First summary.", "Keys", "Cache"))
@@ -92,7 +92,7 @@ func TestRegenerateKeepsTheEarlierVersion(t *testing.T) {
 func TestDeleteVersion(t *testing.T) {
 	app := newTestApp(t)
 	app.queue = make(chan func(), 64)
-	app.cfg.DeeperAhead = false
+	app.cfg.Update(func(cfg *store.Config) { cfg.DeeperAhead = false })
 	fake := newFakeAgent(t, app)
 	first := writeOverview(t, app, fake, "v1", overviewAnswer("First summary.", "Keys"))
 	deeper := app.rev.AddWalk(first.ID, first.Walk.Steps[0].ID, "")
@@ -127,7 +127,7 @@ func TestDeleteVersion(t *testing.T) {
 func TestStopWriteAheadOfAnEarlierVersion(t *testing.T) {
 	app := newTestApp(t)
 	app.queue = make(chan func(), 64)
-	app.cfg.DeeperAhead = true
+	app.cfg.Update(func(cfg *store.Config) { cfg.DeeperAhead = true })
 	fake := newFakeAgent(t, app)
 	fake.answer("v1", overviewAnswer("First summary.", "Keys", "Cache"))
 	app.generateOverview()
@@ -173,7 +173,7 @@ func TestStopWriteAheadOfAnEarlierVersion(t *testing.T) {
 func TestRegenerateWalkStopsTheRunsUnderIt(t *testing.T) {
 	app := newTestApp(t)
 	app.queue = make(chan func(), 64)
-	app.cfg.DeeperAhead = false
+	app.cfg.Update(func(cfg *store.Config) { cfg.DeeperAhead = false })
 	fake := newFakeAgent(t, app)
 	first := writeOverview(t, app, fake, "v1", overviewAnswer("First summary.", "Keys"))
 	deeper := app.rev.AddWalk(first.ID, first.Walk.Steps[0].ID, "")
@@ -236,7 +236,7 @@ func TestVersionLabels(t *testing.T) {
 func TestOverviewLogShowsTheRunsOfTheVersion(t *testing.T) {
 	app := newTestApp(t)
 	app.queue = make(chan func(), 64)
-	app.cfg.DeeperAhead = false
+	app.cfg.Update(func(cfg *store.Config) { cfg.DeeperAhead = false })
 	fake := newFakeAgent(t, app)
 	first := writeOverview(t, app, fake, "v1", overviewAnswer("First summary.", "Keys"))
 	fake.fail(errors.New("boom"))

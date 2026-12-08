@@ -298,7 +298,7 @@ func (app *app) snippetView(ref review.Ref, snippet snippet, discuss func(*ui.Me
 			caption(snippet.missing).Style(style.Padding(space(1.5), space(2.5)))
 		}
 		if len(snippet.lines) > 0 {
-			part(app, func() *editor.Theme { return app.codeColors }, func(colors *editor.Theme) {
+			ui.DynamicOn(app.codeColors.Get, func(colors *editor.Theme) {
 				snippetLines(ref, snippet, colors, discuss)
 			})
 		}

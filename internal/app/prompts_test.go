@@ -23,11 +23,11 @@ func TestRepoPromptFilesGoBeforeTheSettings(t *testing.T) {
 	write(t, root, ".agentdiff/prompts/system.md", "Answer in Spanish.\n")
 	write(t, root, ".agentdiff/prompts/deeper.md", " \n")
 	write(t, root, ".agentdiff/prompts/followup.md", "{{files}}\n")
-	app.cfg.Prompts = review.Prompts{
+	prompts := review.Prompts{
 		review.PromptOverview: "From the settings.\n{{format}}\n{{files}}",
 		review.PromptDeeper:   "Deeper from the settings.\n{{step}}\n{{format}}",
 	}
-	app.cfg.DeeperAhead = false
+	app.cfg.Update(func(cfg *store.Config) { cfg.Prompts, cfg.DeeperAhead = prompts, false })
 	fake := newFakeAgent(t, app)
 	fake.answer("s1", "```json\n"+`{"summary": "s", "steps": [{"title": "Keys", "text": "k"}]}`+"\n```")
 
@@ -160,7 +160,7 @@ func TestSectionItemKeepsTheThreadOfItsChecklistQuestion(t *testing.T) {
 func TestOverviewNamesThePromptItWasWrittenWith(t *testing.T) {
 	app := newTestApp(t)
 	app.queue = make(chan func(), 64)
-	app.cfg.DeeperAhead = false
+	app.cfg.Update(func(cfg *store.Config) { cfg.DeeperAhead = false })
 	fake := newFakeAgent(t, app)
 	fake.answer("s1", "```json\n"+`{"summary": "s", "steps": [{"title": "Keys", "text": "k"}]}`+"\n```")
 	tt := ui.NewTester(app.view, 1300, 1000)
@@ -185,13 +185,14 @@ func TestOverviewNamesThePromptItWasWrittenWith(t *testing.T) {
 	write(t, app.repo.Root, file, "Second version.\n{{format}}\n{{files}}\n")
 	generate("Second version.", ", with the prompt in .agentdiff/prompts/overview.md")
 
-	app.cfg.Prompts = review.Prompts{review.PromptOverview: "From the settings.\n{{format}}\n{{files}}"}
+	prompts := review.Prompts{review.PromptOverview: "From the settings.\n{{format}}\n{{files}}"}
+	app.cfg.Update(func(cfg *store.Config) { cfg.Prompts = prompts })
 	if err := os.Remove(filepath.Join(app.repo.Root, file)); err != nil {
 		t.Fatal(err)
 	}
 	generate("From the settings.", ", with the prompt from the settings")
 
-	app.cfg.Prompts = nil
+	app.cfg.Update(func(cfg *store.Config) { cfg.Prompts = nil })
 	generate("Add a section \"Checklist\"", ", with the default prompt")
 
 	app.rev.Overview.Prompt = ""

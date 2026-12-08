@@ -147,8 +147,8 @@ func TestOverviewAndGroups(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if layout := app.diffs["cache/cache.go"].state.Layout; layout != editor.DiffUnified || !app.cfg.Unified {
-		t.Errorf("after Unified: layout %v, config %v", layout, app.cfg.Unified)
+	if layout := app.diffs["cache/cache.go"].state.Layout; layout != editor.DiffUnified || !app.cfg.Get().Unified {
+		t.Errorf("after Unified: layout %v, config %v", layout, app.cfg.Get().Unified)
 	}
 }
 
@@ -301,7 +301,7 @@ func TestSidebarTooltipShowsShortcut(t *testing.T) {
 	if !tt.HasText("All files diff (⌘2)") {
 		t.Errorf("no shortcut tooltip: %q", tt.Texts())
 	}
-	app.keymap().assign("go-all", "CmdOrCtrl+Shift+A")
+	app.editKeys(func(keymap *keymap) { keymap.assign("go-all", "CmdOrCtrl+Shift+A") })
 	tt.MoveTo(ui.Point{X: 5, Y: 5})
 	app.changed()
 	tt.Advance(time.Second)
@@ -384,12 +384,15 @@ func TestSettings(t *testing.T) {
 	if tt.HasText("This review") {
 		t.Errorf("per-review tab: %q", tt.Texts())
 	}
-	app.settings.provider = 1
-	app.saveSettings()
-	app.settings.agent.model = "gpt-5"
-	app.settings.ahead = false
-	app.saveSettings()
-	app.changed()
+	app.settings.tab.Set(agentTab)
+	tt.Frame()
+	for _, name := range []string{"Codex", "Write the deeper walkthrough of every step with the overview", "Model"} {
+		if err := tt.Click(name); err != nil {
+			t.Fatal(err)
+		}
+		tt.Frame()
+	}
+	tt.Type("gpt-5")
 	tt.Frame()
 	if got := app.store.LoadConfig(); got.Provider != agent.Codex || got.Agent().Model != "gpt-5" || got.DeeperAhead {
 		t.Errorf("not saved as changed: %+v", got)
@@ -428,8 +431,10 @@ func TestSettings(t *testing.T) {
 		t.Error("closing the window left the settings open")
 	}
 	app.openSettings()
-	if app.settings == nil || app.settings.provider != 1 || app.settings.agent.model != "gpt-5" {
-		t.Errorf("settings opened again with %+v, want the saved Codex", app.settings)
+	app.settings.tab.Set(agentTab)
+	tt = ui.NewTester(app.settingsView, settingsWidth, settingsMaxHeight)
+	if got := fieldValue(tt, "Model"); got != "gpt-5" {
+		t.Errorf("settings opened again with the model %q, want the saved one of Codex", got)
 	}
 }
 
@@ -452,7 +457,7 @@ func TestReviewFollowsCommit(t *testing.T) {
 	dir := app.repo.Root
 	answer := "```json\n" + `{"summary": "s", "steps": [{"title": "A", "text": "a"}], "groups": []}` + "\n```"
 	newFakeAgent(t, app).answer("s1", answer)
-	app.cfg.DeeperAhead = false
+	app.cfg.Update(func(cfg *store.Config) { cfg.DeeperAhead = false })
 	app.queue = make(chan func(), 64)
 	app.generateOverview()
 	pump(t, app, "the overview", func() bool { return !app.busy(store.TargetOverview) })
@@ -492,7 +497,7 @@ func TestReviewToBiggerCommit(t *testing.T) {
 	dir := app.repo.Root
 	answer := "```json\n" + `{"summary": "s", "steps": [{"title": "A", "text": "a"}], "groups": []}` + "\n```"
 	newFakeAgent(t, app).answer("s1", answer)
-	app.cfg.DeeperAhead = false
+	app.cfg.Update(func(cfg *store.Config) { cfg.DeeperAhead = false })
 	app.queue = make(chan func(), 64)
 	app.generateOverview()
 	pump(t, app, "the overview", func() bool { return !app.busy(store.TargetOverview) })
@@ -528,7 +533,7 @@ func TestArchiveUncommitted(t *testing.T) {
 	answer := "```json\n" + `{"summary": "Lower-case keys.", "steps": [{"title": "A", "text": "a"}], "groups": []}` + "\n```"
 	fake := newFakeAgent(t, app)
 	fake.answer("s1", answer)
-	app.cfg.DeeperAhead = false
+	app.cfg.Update(func(cfg *store.Config) { cfg.DeeperAhead = false })
 	app.queue = make(chan func(), 64)
 	app.generateOverview()
 	pump(t, app, "the overview", func() bool { return !app.busy(store.TargetOverview) })
@@ -583,7 +588,7 @@ func TestArchiveAndAdoptShowsWhereTheReviewCameFrom(t *testing.T) {
 	app := newTestApp(t)
 	dir := app.repo.Root
 	fake := newFakeAgent(t, app)
-	app.cfg.DeeperAhead = false
+	app.cfg.Update(func(cfg *store.Config) { cfg.DeeperAhead = false })
 	app.queue = make(chan func(), 64)
 	tt := ui.NewTester(app.view, 1300, 800)
 	overview := func(summary string) {
@@ -900,7 +905,7 @@ func TestAgentLog(t *testing.T) {
 	if err := os.Chmod(bin, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	app.cfg.SetAgent(agent.Config{Provider: agent.Claude, Command: []string{bin}})
+	app.cfg.Update(func(cfg *store.Config) { cfg.SetAgent(agent.Config{Provider: agent.Claude, Command: []string{bin}}) })
 	app.queue = make(chan func(), 64)
 	app.generateOverview()
 	settled(t, app, app.rev)
@@ -946,7 +951,7 @@ func TestGroupsFollowChanges(t *testing.T) {
 	app := newTestApp(t)
 	answer := "```json\n" + `{"summary": "s", "steps": [{"title": "A", "text": "a"}], "groups": [{"title": "Cache keys", "files": ["cache/cache.go"]}]}` + "\n```"
 	newFakeAgent(t, app).answer("s1", answer)
-	app.cfg.DeeperAhead = false
+	app.cfg.Update(func(cfg *store.Config) { cfg.DeeperAhead = false })
 	app.queue = make(chan func(), 64)
 	want := func(step string, titles ...string) {
 		t.Helper()
@@ -1134,7 +1139,7 @@ func TestCustomRange(t *testing.T) {
 // chosen there acts on that file, not on the page on screen.
 func TestFileContextMenu(t *testing.T) {
 	app := newTestApp(t)
-	app.cfg.FlatFiles = true
+	app.cfg.Update(func(cfg *store.Config) { cfg.FlatFiles = true })
 	tt := ui.NewTester(app.view, 1300, 800)
 	if err := tt.RightClick("handler.go"); err != nil {
 		t.Fatal(err)
@@ -1178,7 +1183,7 @@ func TestWalkContextMenuDeletes(t *testing.T) {
 func TestRemoveProject(t *testing.T) {
 	app := newTestApp(t)
 	other := fixtureRepo(t)
-	app.cfg.AddRecent(other)
+	app.cfg.Update(func(cfg *store.Config) { cfg.AddRecent(other) })
 	current := app.repo.Root
 	app.openRepo(current)
 	app.projectsOpen.Set(true)
@@ -1191,14 +1196,14 @@ func TestRemoveProject(t *testing.T) {
 		t.Fatalf("%v; menu %q", err, tt.Menu())
 	}
 	tt.Frame()
-	if slices.Contains(app.cfg.Recent, other) || app.repo == nil {
-		t.Fatalf("recent = %v, repo = %v", app.cfg.Recent, app.repo)
+	if slices.Contains(app.cfg.Get().Recent, other) || app.repo == nil {
+		t.Fatalf("recent = %v, repo = %v", app.cfg.Get().Recent, app.repo)
 	}
 	app.confirmRemoveProject(current)
-	if len(app.cfg.Recent) != 0 || app.repo != nil {
-		t.Fatalf("recent = %v, repo = %v", app.cfg.Recent, app.repo)
+	if len(app.cfg.Get().Recent) != 0 || app.repo != nil {
+		t.Fatalf("recent = %v, repo = %v", app.cfg.Get().Recent, app.repo)
 	}
-	if !slices.Equal(app.store.LoadConfig().Recent, app.cfg.Recent) {
+	if !slices.Equal(app.store.LoadConfig().Recent, app.cfg.Get().Recent) {
 		t.Error("the list is not saved")
 	}
 	welcome := ui.NewTester(app.welcomeView, welcomeWidth, welcomeHeight)
@@ -1436,7 +1441,9 @@ func TestDeeperAhead(t *testing.T) {
 	app := newTestApp(t)
 	answer := "```json\n" + `{"summary": "s", "steps": [{"title": "A", "text": "a"}, {"title": "B", "text": "b"}, {"title": "C", "text": "c"}, {"title": "D", "text": "d"}], "groups": []}` + "\n```"
 	newFakeAgent(t, app).answer("s1", answer)
-	app.cfg.SetAgent(agent.Config{Provider: agent.Claude, Effort: "high", AutoEffort: "low"})
+	app.cfg.Update(func(cfg *store.Config) {
+		cfg.SetAgent(agent.Config{Provider: agent.Claude, Effort: "high", AutoEffort: "low"})
+	})
 	app.queue = make(chan func(), 256)
 	app.generateOverview()
 	pump(t, app, "the overview", func() bool { return !app.busy(store.TargetOverview) })
@@ -2060,7 +2067,7 @@ func TestPickersFromKeyboard(t *testing.T) {
 		git(t, dir, "branch", b)
 	}
 	other := fixtureRepo(t)
-	app.cfg.AddRecent(other)
+	app.cfg.Update(func(cfg *store.Config) { cfg.AddRecent(other) })
 	app.openRepo(dir)
 	tt := ui.NewTester(app.view, 1300, 800)
 	tt.Frame()
@@ -2213,7 +2220,7 @@ func TestFlatFileRows(t *testing.T) {
 	write(t, app.repo.Root, dir+"/"+name, "export const TwoColumnsSample = 1\n")
 	write(t, app.repo.Root, "README.md", "# Demo\n\nMore.\n")
 	app.openRepo(app.repo.Root)
-	app.cfg.FlatFiles = true
+	app.cfg.Update(func(cfg *store.Config) { cfg.FlatFiles = true })
 	app.sidebarW.Set(220)
 	app.runOn("mark-viewed", "api/handler.go")
 	app.goTo(page{kindFile, "cache/cache.go"})
@@ -2661,7 +2668,7 @@ func TestCloseRepoForgetsTheLoad(t *testing.T) {
 // keyboard.
 func TestWelcomeList(t *testing.T) {
 	app := newTestApp(t)
-	app.cfg.AddRecent(fixtureRepo(t))
+	app.cfg.Update(func(cfg *store.Config) { cfg.AddRecent(fixtureRepo(t)) })
 	app.closeRepo()
 	tt := ui.NewTester(app.welcomeView, welcomeWidth, welcomeHeight)
 	tt.Frame()
@@ -2670,7 +2677,7 @@ func TestWelcomeList(t *testing.T) {
 	if !tt.Focused("Projects") {
 		t.Fatal("the list has no focus")
 	}
-	want := app.cfg.Recent[1]
+	want := app.cfg.Get().Recent[1]
 	tt.Key(0, ui.KeyDown)
 	tt.Frame()
 	tt.Key(0, ui.KeyEnter)
@@ -2780,7 +2787,7 @@ func TestShortcutSettings(t *testing.T) {
 		}
 	}
 	if app.keymap().of("focus-files") != "CmdOrCtrl+B" || app.keymap().of("switch-branch") != "" {
-		t.Errorf("menu key: %v", app.cfg.Keys)
+		t.Errorf("menu key: %v", app.cfg.Get().Keys)
 	}
 
 	// A command outside the menu bar runs by its keys where it applies.
@@ -2794,7 +2801,7 @@ func TestShortcutSettings(t *testing.T) {
 	}
 	// Also while the focus is in a text field.
 	app.setViewed([]string{"api/handler.go"}, false)
-	app.keymap().assign("mark-viewed", "CmdOrCtrl+Shift+U")
+	app.editKeys(func(keymap *keymap) { keymap.assign("mark-viewed", "CmdOrCtrl+Shift+U") })
 	app.changed()
 	if err := tt.Click("Comment on file"); err != nil {
 		t.Fatal(err)
@@ -2919,7 +2926,7 @@ func TestOverlayFocus(t *testing.T) {
 	app := newTestApp(t)
 	git(t, app.repo.Root, "branch", "docs")
 	app.openRepo(app.repo.Root)
-	app.cfg.AddRecent(fixtureRepo(t))
+	app.cfg.Update(func(cfg *store.Config) { cfg.AddRecent(fixtureRepo(t)) })
 	tt := ui.NewTester(app.view, 1300, 800)
 	tt.Frame()
 	menu := func(id string) {
@@ -3068,7 +3075,7 @@ func TestAllFiles(t *testing.T) {
 		t.Errorf("viewed %v", app.rev.Viewed)
 	}
 
-	app.cfg.FlatFiles = true
+	app.cfg.Update(func(cfg *store.Config) { cfg.FlatFiles = true })
 	app.changed()
 	tt.Frame()
 	if tt.HasText("1. Cache keys") || !tt.HasText("api/handler.go") || !tt.HasText("cache/cache.go") {
@@ -3260,7 +3267,7 @@ func TestEarlierReviewPage(t *testing.T) {
 	answer := "```json\n" + `{"summary": "Lower-case keys.", "steps": [{"title": "Keys", "text": "a", "refs": [{"file": "cache/cache.go", "side": "new", "start": 5, "end": 7, "why": "the call"}]}], "groups": []}` + "\n```"
 	fake := newFakeAgent(t, app)
 	fake.answer("s1", answer)
-	app.cfg.DeeperAhead = false
+	app.cfg.Update(func(cfg *store.Config) { cfg.DeeperAhead = false })
 	app.queue = make(chan func(), 64)
 	app.generateOverview()
 	pump(t, app, "the overview", func() bool { return !app.busy(store.TargetOverview) })
@@ -3379,7 +3386,7 @@ func TestOverviewShowsCommitMessage(t *testing.T) {
 func TestCommitRowShowsOverviewState(t *testing.T) {
 	app := newTestApp(t)
 	app.queue = make(chan func(), 64)
-	app.cfg.DeeperAhead = false
+	app.cfg.Update(func(cfg *store.Config) { cfg.DeeperAhead = false })
 	fake := newFakeAgent(t, app)
 	fake.answer("o1", sessionsAnswer)
 	fake.hold()
@@ -3473,4 +3480,10 @@ func stepAt(rev *review.Review, parent string, index int) string {
 // as a whole for -1. An empty parent is the latest overview.
 func addWalk(rev *review.Review, parent string, index int, question string) *review.Walk {
 	return rev.AddWalk(parentOf(rev, parent), stepAt(rev, parent, index), question)
+}
+
+// fieldValue is the text of the field named label.
+func fieldValue(tt *ui.Tester, label string) string {
+	field, _ := tt.AccessNamed(label)
+	return field.Value
 }

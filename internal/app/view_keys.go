@@ -19,18 +19,17 @@ func (app *app) startRecording(id string) {
 func (app *app) recordKeys(keys string) {
 	cm := app.cmd(app.recording.Get())
 	app.recording.Set("")
-	switch as := app.keymap().assign(cm.id, keys); as.kind {
+	var as assignment
+	app.editKeys(func(keymap *keymap) { as = keymap.assign(cm.id, keys) })
+	switch as.kind {
 	case assignUnchanged:
-		return
 	case assignTaken:
 		app.keysNote.Set(app.platform.keyLabel(keys) + " is taken by " + as.other + ", which you cannot change.")
-		return
 	case assignMoved:
 		app.keysNote.Set(app.platform.keyLabel(keys) + " moved from " + app.cmd(as.other).title + " to " + cm.title + ".")
 	default:
 		app.keysNote.Set("")
 	}
-	app.keysChanged()
 }
 
 // keyInput records a key pressed with Command or Control. The Windows
@@ -78,9 +77,8 @@ func (app *app) shortcutsTab() {
 	})
 	ui.Row().Style(style.Gap(space(2)), style.Align(style.Center), style.Padding(0, space(6), 0, space(6))).Children(func() {
 		caption(app.keysNote).Style(style.Grow(1), style.Shrink(1))
-		ui.Button("Reset all shortcuts").Disabled(live(app, func() bool { return len(app.cfg.Keys) == 0 })).OnClick(app.do(func() {
-			app.keymap().reset()
-			app.keysChanged()
+		ui.Button("Reset all shortcuts").Disabled(live(app, func() bool { return len(app.keymap().overrides()) == 0 })).OnClick(app.do(func() {
+			app.editKeys(func(keymap *keymap) { keymap.reset() })
 			app.keysNote.Set("")
 		}))
 	})
@@ -110,15 +108,13 @@ func (app *app) shortcutRow(cm *command) {
 		iconButton(trashIcon, "Remove the shortcut of "+cm.title, "Remove the shortcut").
 			Style(style.Padding(space(2)), style.Invisible(live(app, func() bool { return keys() == "" }))).
 			OnClick(app.do(func() {
-				app.keymap().assign(cm.id, "")
-				app.keysChanged()
+				app.editKeys(func(keymap *keymap) { keymap.assign(cm.id, "") })
 				app.keysNote.Set("")
 			}))
 		ui.Button("Reset").Label("Reset the shortcut of " + cm.title).Tooltip("Back to " + app.defaultKeysLabel(cm)).
 			Style(style.Invisible(live(app, func() bool { return !app.keymap().changed(cm.id) }))).
 			OnClick(app.do(func() {
-				app.keymap().reset(cm.id)
-				app.keysChanged()
+				app.editKeys(func(keymap *keymap) { keymap.reset(cm.id) })
 				app.keysNote.Set("")
 			}))
 	})

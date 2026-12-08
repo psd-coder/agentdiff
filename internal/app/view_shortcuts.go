@@ -80,13 +80,15 @@ func (app *app) shortcutsModal() {
 		heading("Keyboard shortcuts")
 		ui.ScrollView().Style(style.Shrink(1), style.MinHeight(0), style.Width(style.Fill)).Children(func() {
 			ui.Column().Style(style.Gap(space(4.5)), style.PaddingEnd(space(1))).Children(func() {
-				menus, keys := app.menuShortcuts(app.menu())
-				for i, m := range menus {
-					section(m+" menu", keys[i])
-				}
-				if more := app.moreShortcuts(); len(more) > 0 {
-					section("Other commands", more)
-				}
+				ui.Dynamic(func() {
+					menus, keys := app.menuShortcuts(app.menu())
+					for i, m := range menus {
+						section(m+" menu", keys[i])
+					}
+					if more := app.moreShortcuts(); len(more) > 0 {
+						section("Other commands", more)
+					}
+				})
 				section("In the window", app.otherKeys())
 			})
 		})

@@ -9,20 +9,21 @@ import (
 
 	"github.com/psd-coder/agentdiff/internal/agent"
 	"github.com/psd-coder/agentdiff/internal/review"
+	"github.com/psd-coder/agentdiff/internal/store"
 )
 
 const sessionsAnswer = "```json\n" + `{"summary": "s", "steps": [{"title": "A", "text": "a"}, {"title": "B", "text": "b"}], "groups": []}` + "\n```"
 
 // useAgent makes the next runs go to provider, in a new session id.
 func useAgent(app *app, fake *fakeAgent, provider agent.Provider, id string) {
-	app.cfg.SetAgent(agent.Config{Provider: provider})
+	app.cfg.Update(func(cfg *store.Config) { cfg.SetAgent(agent.Config{Provider: provider}) })
 	fake.answer(id, sessionsAnswer)
 }
 
 func sessionsApp(t *testing.T) (*app, *fakeAgent) {
 	t.Helper()
 	app := newTestApp(t)
-	app.cfg.DeeperAhead = false
+	app.cfg.Update(func(cfg *store.Config) { cfg.DeeperAhead = false })
 	app.queue = make(chan func(), 256)
 	return app, newFakeAgent(t, app)
 }
@@ -166,7 +167,7 @@ func TestFailedStartKeepsSessions(t *testing.T) {
 	idle(t, app, "the claude runs")
 	walk := app.rev.Walks[0]
 
-	app.cfg.SetAgent(agent.Config{Provider: agent.Codex})
+	app.cfg.Update(func(cfg *store.Config) { cfg.SetAgent(agent.Config{Provider: agent.Codex}) })
 	fake.fail(errors.New("codex: executable file not found in $PATH"))
 	app.generateOverview()
 	app.ask(app.rev, th, "And codex?")

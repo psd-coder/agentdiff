@@ -8,6 +8,8 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 	"github.com/egoist/mygo/ui/markdown"
+
+	"github.com/psd-coder/agentdiff/internal/store"
 )
 
 type codeToken struct {
@@ -125,26 +127,30 @@ func (variant *codeVariant) tokenStyles(base *ui.Theme) []editor.TokenStyle {
 	return tokens[:]
 }
 
-// applyCodeTheme makes the code colors of the chosen code theme. Markdown
-// views read their options as they are made, so the options are new too.
-func (app *app) applyCodeTheme() {
-	ct := codeThemeNamed(app.cfg.CodeTheme)
-	app.codeColors = ct.colors()
-	code := &markdown.CodeColors{Text: style.Palette.Text}
-	if ct.ownBackground() {
-		code.Text = app.codeColors.Text
-	}
-	for k, tok := range app.codeColors.Tokens {
-		code.Tokens[k] = markdown.TokenStyle{Color: tok.Color, Italic: tok.Italic, Bold: tok.Bold}
-	}
-	app.md = &markdown.Options{
-		Theme:  &markdown.Theme{CodeColors: code, CodeBlockBackground: app.codeColors.Background},
-		OnLink: app.followLink,
-		CodeLink: func(code string) (string, bool) {
-			_, ok := app.codeLink(code)
-			return code, ok
-		},
-	}
+// codeTheme gives the colors of the chosen code theme, and the options of
+// the Markdown views, which read them as they are made.
+func (app *app) codeTheme() (*ui.Memo[*editor.Theme], *ui.Memo[*markdown.Options]) {
+	name := app.cfg.Select(func(cfg *store.Config) string { return cfg.CodeTheme })
+	colors := ui.NewMemo(func() *editor.Theme { return codeThemeNamed(name.Get()).colors() })
+	options := ui.NewMemo(func() *markdown.Options {
+		colors := colors.Get()
+		code := &markdown.CodeColors{Text: style.Palette.Text}
+		if codeThemeNamed(name.Get()).ownBackground() {
+			code.Text = colors.Text
+		}
+		for k, tok := range colors.Tokens {
+			code.Tokens[k] = markdown.TokenStyle{Color: tok.Color, Italic: tok.Italic, Bold: tok.Bold}
+		}
+		return &markdown.Options{
+			Theme:  &markdown.Theme{CodeColors: code, CodeBlockBackground: colors.Background},
+			OnLink: app.followLink,
+			CodeLink: func(code string) (string, bool) {
+				_, ok := app.codeLink(code)
+				return code, ok
+			},
+		}
+	})
+	return colors, options
 }
 
 // markdown shows text written in Markdown. It is made anew as the changed
@@ -154,6 +160,6 @@ func (app *app) markdown(text string) {
 		options *markdown.Options
 		files   []string
 	}
-	read := func() model { return model{app.md, slices.Sorted(maps.Keys(app.diffs))} }
+	read := func() model { return model{app.md.Get(), slices.Sorted(maps.Keys(app.diffs))} }
 	part(app, read, func(now model) { markdown.View(text, now.options) })
 }
