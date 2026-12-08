@@ -65,7 +65,7 @@ func newTestApp(t *testing.T) *app {
 	app := newApp(store.Store{Dir: t.TempDir()})
 	t.Cleanup(app.streams.Wait)
 	app.openRepo(fixtureRepo(t))
-	if app.repo == nil {
+	if app.repo.Get() == nil {
 		t.Fatalf("open: %s", app.repoErr.Get())
 	}
 	return app
@@ -87,8 +87,8 @@ func snapshot(t *testing.T, tt *ui.Tester, name string) {
 
 func TestOpensRepoWithChanges(t *testing.T) {
 	app := newTestApp(t)
-	if len(app.files) != 2 {
-		t.Fatalf("files = %+v", app.files)
+	if len(app.loaded.Get().files) != 2 {
+		t.Fatalf("files = %+v", app.loaded.Get().files)
 	}
 	tt := ui.NewTester(app.view, 1300, 800)
 	for _, want := range []string{"Overview", "Uncommitted", "Initial commit", "cache.go", "handler.go", "Explain changes with Claude Code"} {
@@ -140,14 +140,14 @@ func TestOverviewAndGroups(t *testing.T) {
 	}
 	tt.Advance(time.Second)
 	snapshot(t, tt, "group")
-	if layout := app.diffs["cache/cache.go"].state.Layout; layout != editor.DiffSplit {
+	if layout := app.loaded.Get().diffs["cache/cache.go"].state().Layout; layout != editor.DiffSplit {
 		t.Errorf("group diff layout = %v, want split", layout)
 	}
 	if err := tt.Click("Unified"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if layout := app.diffs["cache/cache.go"].state.Layout; layout != editor.DiffUnified || !app.cfg.Get().Unified {
+	if layout := app.loaded.Get().diffs["cache/cache.go"].state().Layout; layout != editor.DiffUnified || !app.cfg.Get().Unified {
 		t.Errorf("after Unified: layout %v, config %v", layout, app.cfg.Get().Unified)
 	}
 }
@@ -186,7 +186,7 @@ func TestCommentOnFileAndExport(t *testing.T) {
 		t.Errorf("clipboard = %q", tt.Clipboard())
 	}
 	snapshot(t, tt, "feedback")
-	reloaded := app.store.LoadReview(app.repo.Root, app.scope)
+	reloaded := app.store.LoadReview(app.repo.Get().Root, app.scope.Get())
 	if len(reloaded.Threads) != 1 {
 		t.Errorf("saved threads = %d", len(reloaded.Threads))
 	}
@@ -197,7 +197,7 @@ func TestCommentOnFileAndExport(t *testing.T) {
 func TestWindowStateMarksFeedbackNotHandedOver(t *testing.T) {
 	app := newTestApp(t)
 	state := app.windowState()
-	if state.title != app.repo.Name()+" — Uncommitted changes" || state.folder != app.repo.Root || state.edited {
+	if state.title != app.repo.Get().Name()+" — Uncommitted changes" || state.folder != app.repo.Get().Root || state.edited {
 		t.Fatalf("state without comments = %+v", state)
 	}
 	th := app.rev.AddThread(review.Anchor{Kind: review.AnchorFile, File: "cache/cache.go"})
@@ -363,15 +363,15 @@ func TestEmptyThreadDroppedOnClose(t *testing.T) {
 
 func TestScopeSwitchToCommit(t *testing.T) {
 	app := newTestApp(t)
-	if len(app.commits.rows) != 1 {
-		t.Fatalf("commits = %+v", app.commits.rows)
+	if len(app.commits.Get().rows) != 1 {
+		t.Fatalf("commits = %+v", app.commits.Get().rows)
 	}
 	tt := ui.NewTester(app.view, 1300, 800)
 	if err := tt.Click("Initial commit"); err != nil {
 		t.Fatal(err)
 	}
-	if app.scope.Commit != app.commits.rows[0].SHA || len(app.files) != 2 {
-		t.Errorf("scope = %+v, files = %+v", app.scope, app.files)
+	if app.scope.Get().Commit != app.commits.Get().rows[0].SHA || len(app.loaded.Get().files) != 2 {
+		t.Errorf("scope = %+v, files = %+v", app.scope.Get(), app.loaded.Get().files)
 	}
 }
 
@@ -454,7 +454,7 @@ func lineRange(start, end int) editor.DiffLineRange {
 // commits them: the review then belongs to the commit.
 func TestReviewFollowsCommit(t *testing.T) {
 	app := newTestApp(t)
-	dir := app.repo.Root
+	dir := app.repo.Get().Root
 	answer := "```json\n" + `{"summary": "s", "steps": [{"title": "A", "text": "a"}], "groups": []}` + "\n```"
 	newFakeAgent(t, app).answer("s1", answer)
 	app.cfg.Update(func(cfg *store.Config) { cfg.DeeperAhead = false })
@@ -494,7 +494,7 @@ func TestReviewFollowsCommit(t *testing.T) {
 // another file: the review is offered to that commit.
 func TestReviewToBiggerCommit(t *testing.T) {
 	app := newTestApp(t)
-	dir := app.repo.Root
+	dir := app.repo.Get().Root
 	answer := "```json\n" + `{"summary": "s", "steps": [{"title": "A", "text": "a"}], "groups": []}` + "\n```"
 	newFakeAgent(t, app).answer("s1", answer)
 	app.cfg.Update(func(cfg *store.Config) { cfg.DeeperAhead = false })
@@ -529,7 +529,7 @@ func TestReviewToBiggerCommit(t *testing.T) {
 // with a banner that counts how its files changed.
 func TestArchiveUncommitted(t *testing.T) {
 	app := newTestApp(t)
-	dir := app.repo.Root
+	dir := app.repo.Get().Root
 	answer := "```json\n" + `{"summary": "Lower-case keys.", "steps": [{"title": "A", "text": "a"}], "groups": []}` + "\n```"
 	fake := newFakeAgent(t, app)
 	fake.answer("s1", answer)
@@ -586,7 +586,7 @@ func TestArchiveUncommitted(t *testing.T) {
 
 func TestArchiveAndAdoptShowsWhereTheReviewCameFrom(t *testing.T) {
 	app := newTestApp(t)
-	dir := app.repo.Root
+	dir := app.repo.Get().Root
 	fake := newFakeAgent(t, app)
 	app.cfg.Update(func(cfg *store.Config) { cfg.DeeperAhead = false })
 	app.queue = make(chan func(), 64)
@@ -644,7 +644,7 @@ func TestStaleOverviewAndStartOver(t *testing.T) {
 	if app.rev.Overview != nil || len(app.rev.Threads) != 0 {
 		t.Errorf("review after start over = %+v", app.rev)
 	}
-	if got := app.store.LoadReview(app.repo.Root, app.scope); len(got.Threads) != 0 {
+	if got := app.store.LoadReview(app.repo.Get().Root, app.scope.Get()); len(got.Threads) != 0 {
 		t.Error("saved review survived start over")
 	}
 }
@@ -718,7 +718,7 @@ func TestStartOverKeepsReviewWhenDeleteFails(t *testing.T) {
 	if len(app.rev.Threads) != 1 {
 		t.Errorf("threads after a failed start over = %d", len(app.rev.Threads))
 	}
-	if got := app.store.LoadReview(app.repo.Root, app.scope); len(got.Threads) != 1 {
+	if got := app.store.LoadReview(app.repo.Get().Root, app.scope.Get()); len(got.Threads) != 1 {
 		t.Errorf("saved threads after a failed start over = %d", len(got.Threads))
 	}
 }
@@ -727,7 +727,7 @@ func TestStartOverKeepsReviewWhenDeleteFails(t *testing.T) {
 // Their late answers do not bring the deleted review back.
 func TestStartOverDuringRuns(t *testing.T) {
 	app := newTestApp(t)
-	root, scope := app.repo.Root, app.scope
+	root, scope := app.repo.Get().Root, app.scope.Get()
 	app.queue = make(chan func(), 64)
 	fake := newFakeAgent(t, app)
 	fake.answer("t1", "Because.")
@@ -826,7 +826,7 @@ func TestThreadAsksOnceWhileAnswering(t *testing.T) {
 		{Role: review.RoleAgent, Err: "Stopped"},
 		{Role: review.RoleUser, Text: "Keep it short."},
 	}
-	saved := app.store.LoadReview(app.repo.Root, app.scope).Thread(th.ID)
+	saved := app.store.LoadReview(app.repo.Get().Root, app.scope.Get()).Thread(th.ID)
 	for name, got := range map[string]*review.Thread{"shown": th, "saved": saved} {
 		if got == nil || len(got.Messages) != len(want) {
 			t.Fatalf("%s messages = %+v", name, got)
@@ -911,7 +911,7 @@ func TestAgentLog(t *testing.T) {
 	settled(t, app, app.rev)
 
 	reopened := newApp(app.store)
-	reopened.openRepo(app.repo.Root)
+	reopened.openRepo(app.repo.Get().Root)
 	tt := ui.NewTester(reopened.view, 1400, 900)
 	if err := tt.Click("Agent log"); err != nil {
 		t.Fatal(err)
@@ -970,7 +970,7 @@ func TestGroupsFollowChanges(t *testing.T) {
 	}
 	want("first load", "api", "cache")
 
-	write(t, app.repo.Root, "docs/new.md", "# New\n")
+	write(t, app.repo.Get().Root, "docs/new.md", "# New\n")
 	app.refresh()
 	loaded("the reload")
 	want("reload", "api", "cache", "docs")
@@ -995,7 +995,7 @@ func TestGroupsFollowChanges(t *testing.T) {
 
 func TestCompareBranches(t *testing.T) {
 	app := newTestApp(t)
-	dir := app.repo.Root
+	dir := app.repo.Get().Root
 	git(t, dir, "stash", "-u", "-q")
 	git(t, dir, "checkout", "-q", "-b", "agent")
 	write(t, dir, "feature.go", "package feature\n")
@@ -1013,14 +1013,14 @@ func TestCompareBranches(t *testing.T) {
 	if err := tt.Click("agent"); err != nil {
 		t.Fatal(err)
 	}
-	if app.scope.Head != "agent" || app.scope.Base != "main" {
-		t.Fatalf("scope = %+v", app.scope)
+	if app.scope.Get().Head != "agent" || app.scope.Get().Base != "main" {
+		t.Fatalf("scope = %+v", app.scope.Get())
 	}
-	if len(app.files) != 1 || app.files[0].Path != "feature.go" {
-		t.Errorf("files = %+v", app.files)
+	if len(app.loaded.Get().files) != 1 || app.loaded.Get().files[0].Path != "feature.go" {
+		t.Errorf("files = %+v", app.loaded.Get().files)
 	}
-	if len(app.commits.rows) != 1 || app.commits.rows[0].Subject != "Add feature" {
-		t.Errorf("commits = %+v", app.commits.rows)
+	if len(app.commits.Get().rows) != 1 || app.commits.Get().rows[0].Subject != "Add feature" {
+		t.Errorf("commits = %+v", app.commits.Get().rows)
 	}
 	tt.Frame()
 	if !tt.HasText("Commits on agent") || !tt.HasText("All changes") || tt.HasText("Uncommitted changes") {
@@ -1038,8 +1038,8 @@ func TestCompareBranches(t *testing.T) {
 	if err := tt.Click("Show changes"); err != nil {
 		t.Fatal(err)
 	}
-	if app.scope.Branch != "main" || app.scope.Base != "origin/main" {
-		t.Fatalf("scope = %+v", app.scope)
+	if app.scope.Get().Branch != "main" || app.scope.Get().Base != "origin/main" {
+		t.Fatalf("scope = %+v", app.scope.Get())
 	}
 	tt.Frame()
 	if !tt.HasText("vs origin/main") || !tt.HasText("Uncommitted changes") {
@@ -1047,19 +1047,19 @@ func TestCompareBranches(t *testing.T) {
 	}
 
 	app.pickBranch("main")
-	if app.scope.Kind != gitx.ScopeBranch || app.scope.Base != "origin/main" {
-		t.Errorf("picked base is forgotten: scope = %+v", app.scope)
+	if app.scope.Get().Kind != gitx.ScopeBranch || app.scope.Get().Base != "origin/main" {
+		t.Errorf("picked base is forgotten: scope = %+v", app.scope.Get())
 	}
 	// The tree is clean, so main against itself opens its newest commit.
-	app.cmpr.base, app.cmpr.baseSet = "main", false
+	app.cmpr.Update(func(cmpr *comparison) { cmpr.base, cmpr.baseSet = "main", false })
 	app.pickBranch("main")
-	if app.scope.Kind != gitx.ScopeCommit || app.scope.Commit != app.commits.rows[0].SHA {
-		t.Errorf("main against itself: scope = %+v", app.scope)
+	if app.scope.Get().Kind != gitx.ScopeCommit || app.scope.Get().Commit != app.commits.Get().rows[0].SHA {
+		t.Errorf("main against itself: scope = %+v", app.scope.Get())
 	}
-	app.cmpr.base = "agent"
+	app.cmpr.Update(func(cmpr *comparison) { cmpr.base = "agent" })
 	app.pickBranch("agent")
-	if app.scope.Kind != gitx.ScopeCommit || len(app.commits.rows) == 0 || app.scope.Commit != app.commits.rows[0].SHA {
-		t.Errorf("other branch against itself: scope = %+v", app.scope)
+	if app.scope.Get().Kind != gitx.ScopeCommit || len(app.commits.Get().rows) == 0 || app.scope.Get().Commit != app.commits.Get().rows[0].SHA {
+		t.Errorf("other branch against itself: scope = %+v", app.scope.Get())
 	}
 }
 
@@ -1068,23 +1068,23 @@ func TestCompareBranches(t *testing.T) {
 // commit of a branch without a base.
 func TestOpenSkipsEmptyUncommittedChanges(t *testing.T) {
 	app := newTestApp(t)
-	if app.scope.Kind != gitx.ScopeUncommitted {
-		t.Fatalf("with changes: scope = %+v", app.scope)
+	if app.scope.Get().Kind != gitx.ScopeUncommitted {
+		t.Fatalf("with changes: scope = %+v", app.scope.Get())
 	}
-	dir := app.repo.Root
+	dir := app.repo.Get().Root
 	git(t, dir, "add", ".")
 	git(t, dir, "commit", "-qm", "Second")
 	app.openRepo(dir)
-	if app.scope.Kind != gitx.ScopeCommit || app.scope.Commit != app.commits.rows[0].SHA {
-		t.Errorf("clean main: scope = %+v", app.scope)
+	if app.scope.Get().Kind != gitx.ScopeCommit || app.scope.Get().Commit != app.commits.Get().rows[0].SHA {
+		t.Errorf("clean main: scope = %+v", app.scope.Get())
 	}
 	git(t, dir, "checkout", "-qb", "agent")
 	write(t, dir, "feature.go", "package feature\n")
 	git(t, dir, "add", ".")
 	git(t, dir, "commit", "-qm", "Add feature")
 	app.openRepo(dir)
-	if app.scope.Kind != gitx.ScopeBranch || app.scope.Base != "main" {
-		t.Errorf("clean branch: scope = %+v", app.scope)
+	if app.scope.Get().Kind != gitx.ScopeBranch || app.scope.Get().Base != "main" {
+		t.Errorf("clean branch: scope = %+v", app.scope.Get())
 	}
 }
 
@@ -1096,8 +1096,8 @@ func TestOpenRepoShowsAtOnce(t *testing.T) {
 	t.Cleanup(app.streams.Wait)
 	app.queue = make(chan func(), 64)
 	app.openRepo(fixtureRepo(t))
-	if app.rev == nil || app.scope.Kind != gitx.ScopeUncommitted {
-		t.Fatalf("before git answers: review %v, scope %+v", app.rev, app.scope)
+	if app.rev == nil || app.scope.Get().Kind != gitx.ScopeUncommitted {
+		t.Fatalf("before git answers: review %v, scope %+v", app.rev, app.scope.Get())
 	}
 	tt := ui.NewTester(app.view, 1300, 800)
 	tt.Frame()
@@ -1107,7 +1107,7 @@ func TestOpenRepoShowsAtOnce(t *testing.T) {
 
 func TestCustomRange(t *testing.T) {
 	app := newTestApp(t)
-	dir := app.repo.Root
+	dir := app.repo.Get().Root
 	git(t, dir, "add", ".")
 	git(t, dir, "commit", "-qm", "Second")
 	app.openRepo(dir)
@@ -1119,19 +1119,19 @@ func TestCustomRange(t *testing.T) {
 	if err := tt.Click("Show changes"); err != nil {
 		t.Fatal(err)
 	}
-	if app.scope.Kind != gitx.ScopeRange || len(app.files) != 2 {
-		t.Fatalf("scope = %+v, files = %+v", app.scope, app.files)
+	if app.scope.Get().Kind != gitx.ScopeRange || len(app.loaded.Get().files) != 2 {
+		t.Fatalf("scope = %+v, files = %+v", app.scope.Get(), app.loaded.Get().files)
 	}
-	if len(app.commits.rows) != 1 || app.commits.rows[0].Subject != "Second" {
-		t.Errorf("commits = %+v", app.commits.rows)
+	if len(app.commits.Get().rows) != 1 || app.commits.Get().rows[0].Subject != "Second" {
+		t.Errorf("commits = %+v", app.commits.Get().rows)
 	}
 	tt.Frame()
 	if !tt.HasText("Commits in HEAD~1..HEAD") || tt.HasText("Uncommitted changes") {
 		t.Errorf("texts = %q", tt.Texts())
 	}
 	app.pickBranch("main")
-	if app.cmpr.rng != nil || app.scope.Kind == gitx.ScopeRange {
-		t.Errorf("picking a branch kept the range: scope = %+v", app.scope)
+	if app.cmpr.Get().rng != nil || app.scope.Get().Kind == gitx.ScopeRange {
+		t.Errorf("picking a branch kept the range: scope = %+v", app.scope.Get())
 	}
 }
 
@@ -1184,7 +1184,7 @@ func TestRemoveProject(t *testing.T) {
 	app := newTestApp(t)
 	other := fixtureRepo(t)
 	app.cfg.Update(func(cfg *store.Config) { cfg.AddRecent(other) })
-	current := app.repo.Root
+	current := app.repo.Get().Root
 	app.openRepo(current)
 	app.projectsOpen.Set(true)
 	tt := ui.NewTester(app.view, 1300, 800)
@@ -1196,12 +1196,12 @@ func TestRemoveProject(t *testing.T) {
 		t.Fatalf("%v; menu %q", err, tt.Menu())
 	}
 	tt.Frame()
-	if slices.Contains(app.cfg.Get().Recent, other) || app.repo == nil {
-		t.Fatalf("recent = %v, repo = %v", app.cfg.Get().Recent, app.repo)
+	if slices.Contains(app.cfg.Get().Recent, other) || app.repo.Get() == nil {
+		t.Fatalf("recent = %v, repo = %v", app.cfg.Get().Recent, app.repo.Get())
 	}
 	app.confirmRemoveProject(current)
-	if len(app.cfg.Get().Recent) != 0 || app.repo != nil {
-		t.Fatalf("recent = %v, repo = %v", app.cfg.Get().Recent, app.repo)
+	if len(app.cfg.Get().Recent) != 0 || app.repo.Get() != nil {
+		t.Fatalf("recent = %v, repo = %v", app.cfg.Get().Recent, app.repo.Get())
 	}
 	if !slices.Equal(app.store.LoadConfig().Recent, app.cfg.Get().Recent) {
 		t.Error("the list is not saved")
@@ -1286,15 +1286,15 @@ func TestLoadedRunStatusAndCost(t *testing.T) {
 
 func TestReviewFollowsBranch(t *testing.T) {
 	app := newTestApp(t)
-	dir := app.repo.Root
+	dir := app.repo.Get().Root
 	git(t, dir, "stash", "-u", "-q")
 	git(t, dir, "checkout", "-q", "-b", "agent")
 	write(t, dir, "feature.go", "package feature\n")
 	git(t, dir, "add", ".")
 	git(t, dir, "commit", "-qm", "Add feature")
 	app.openRepo(dir)
-	app.cmpr.base = "main"
-	branchScope, ok := app.cmpr.branchScope()
+	app.cmpr.Update(func(cmpr *comparison) { cmpr.base = "main" })
+	branchScope, ok := app.cmpr.Get().branchScope()
 	if !ok {
 		t.Fatal("no branch scope")
 	}
@@ -1303,11 +1303,11 @@ func TestReviewFollowsBranch(t *testing.T) {
 
 	git(t, dir, "checkout", "-q", "main")
 	app.refresh()
-	if app.cmpr.branch != "main" || app.scope.Head != "agent" || app.rev != rev {
-		t.Fatalf("after checkout of main: branch %q, scope %+v, same review %v", app.cmpr.branch, app.scope, app.rev == rev)
+	if app.cmpr.Get().branch != "main" || app.scope.Get().Head != "agent" || app.rev != rev {
+		t.Fatalf("after checkout of main: branch %q, scope %+v, same review %v", app.cmpr.Get().branch, app.scope.Get(), app.rev == rev)
 	}
-	if len(app.files) != 1 || app.files[0].Path != "feature.go" {
-		t.Errorf("files = %+v", app.files)
+	if len(app.loaded.Get().files) != 1 || app.loaded.Get().files[0].Path != "feature.go" {
+		t.Errorf("files = %+v", app.loaded.Get().files)
 	}
 
 	app.setScope(gitx.Scope{Kind: gitx.ScopeUncommitted})
@@ -1318,20 +1318,20 @@ func TestReviewFollowsBranch(t *testing.T) {
 
 	git(t, dir, "checkout", "-q", "agent")
 	app.refresh()
-	if app.scope.Branch != "agent" || app.scope.Head != "" || app.rev != rev || app.rev.Scope != app.scope {
-		t.Fatalf("after checkout of agent: scope %+v, same review %v", app.scope, app.rev == rev)
+	if app.scope.Get().Branch != "agent" || app.scope.Get().Head != "" || app.rev != rev || app.rev.Scope != app.scope.Get() {
+		t.Fatalf("after checkout of agent: scope %+v, same review %v", app.scope.Get(), app.rev == rev)
 	}
 }
 
 func TestRefreshListsNewCommits(t *testing.T) {
 	app := newTestApp(t)
-	dir := app.repo.Root
-	before := len(app.commits.rows)
+	dir := app.repo.Get().Root
+	before := len(app.commits.Get().rows)
 	git(t, dir, "add", ".")
 	git(t, dir, "commit", "-qm", "Commit the work")
 	app.refresh()
-	if len(app.commits.rows) != before+1 || app.commits.rows[0].Subject != "Commit the work" {
-		t.Fatalf("commits after refresh = %+v", app.commits.rows)
+	if len(app.commits.Get().rows) != before+1 || app.commits.Get().rows[0].Subject != "Commit the work" {
+		t.Fatalf("commits after refresh = %+v", app.commits.Get().rows)
 	}
 }
 
@@ -1432,7 +1432,7 @@ func TestWalkthrough(t *testing.T) {
 	if app.page() != (page{kindFile, "cache/cache.go"}) {
 		t.Errorf("page = %q", app.page().String())
 	}
-	if selection, ok := app.diffs["cache/cache.go"].state.SelectedLines(); !ok || selection.Start != 5 || selection.End != 5 {
+	if selection, ok := app.loaded.Get().diffs["cache/cache.go"].state().SelectedLines(); !ok || selection.Start != 5 || selection.End != 5 {
 		t.Errorf("selection = %+v, %v", selection, ok)
 	}
 }
@@ -1469,7 +1469,7 @@ func TestDeeperAhead(t *testing.T) {
 		}
 	}
 
-	runs := app.store.Runs(app.repo.Root, app.scope)
+	runs := app.store.Runs(app.repo.Get().Root, app.scope.Get())
 	if len(runs) != 5 {
 		t.Fatalf("%d runs", len(runs))
 	}
@@ -1903,7 +1903,7 @@ func TestLeavingReviewDropsEmptyThread(t *testing.T) {
 	if len(first.Threads) != 0 || first.ThreadCounts()["cache/cache.go"] != 0 || !first.Empty() {
 		t.Errorf("threads = %d, counts %v", len(first.Threads), first.ThreadCounts())
 	}
-	if saved := app.store.LoadReview(app.repo.Root, app.scope); len(saved.Threads) != 0 {
+	if saved := app.store.LoadReview(app.repo.Get().Root, app.scope.Get()); len(saved.Threads) != 0 {
 		t.Errorf("saved threads = %d", len(saved.Threads))
 	}
 
@@ -2062,7 +2062,7 @@ func TestKeyboardNavigation(t *testing.T) {
 
 func TestPickersFromKeyboard(t *testing.T) {
 	app := newTestApp(t)
-	dir := app.repo.Root
+	dir := app.repo.Get().Root
 	for _, b := range []string{"agent", "agent-two", "docs"} {
 		git(t, dir, "branch", b)
 	}
@@ -2082,8 +2082,8 @@ func TestPickersFromKeyboard(t *testing.T) {
 	tt.Frame()
 	tt.Key(0, ui.KeyEnter)
 	tt.Frame()
-	if app.branchesOpen.Peek() || app.cmpr.head != "agent-two" {
-		t.Fatalf("open %v, head %q", app.branchesOpen.Peek(), app.cmpr.head)
+	if app.branchesOpen.Peek() || app.cmpr.Get().head != "agent-two" {
+		t.Fatalf("open %v, head %q", app.branchesOpen.Peek(), app.cmpr.Get().head)
 	}
 	if !tt.Focused("Branch") {
 		t.Error("the focus did not go back to the branch button")
@@ -2108,8 +2108,8 @@ func TestPickersFromKeyboard(t *testing.T) {
 	tt.Frame()
 	tt.Key(0, ui.KeyEnter)
 	tt.Frame()
-	if app.projectsOpen.Peek() || !strings.HasSuffix(app.repo.Root, other) {
-		t.Fatalf("open %v, repo %q, want %q", app.projectsOpen.Peek(), app.repo.Root, other)
+	if app.projectsOpen.Peek() || !strings.HasSuffix(app.repo.Get().Root, other) {
+		t.Fatalf("open %v, repo %q, want %q", app.projectsOpen.Peek(), app.repo.Get().Root, other)
 	}
 }
 
@@ -2128,9 +2128,9 @@ func highlighted(tt *ui.Tester) string {
 func TestPickListScrollKeepsHighlight(t *testing.T) {
 	app := newTestApp(t)
 	for i := range 30 {
-		git(t, app.repo.Root, "branch", fmt.Sprintf("b%02d", i))
+		git(t, app.repo.Get().Root, "branch", fmt.Sprintf("b%02d", i))
 	}
-	app.openRepo(app.repo.Root)
+	app.openRepo(app.repo.Get().Root)
 	tt := ui.NewTester(app.view, 1300, 800)
 	tt.Frame()
 	if err := tt.Click("Branch"); err != nil {
@@ -2217,9 +2217,9 @@ func TestFlatFileRows(t *testing.T) {
 		dir  = "astrobook/src/stories/07-data-display"
 		name = "TwoColumnsSample.tsx"
 	)
-	write(t, app.repo.Root, dir+"/"+name, "export const TwoColumnsSample = 1\n")
-	write(t, app.repo.Root, "README.md", "# Demo\n\nMore.\n")
-	app.openRepo(app.repo.Root)
+	write(t, app.repo.Get().Root, dir+"/"+name, "export const TwoColumnsSample = 1\n")
+	write(t, app.repo.Get().Root, "README.md", "# Demo\n\nMore.\n")
+	app.openRepo(app.repo.Get().Root)
 	app.cfg.Update(func(cfg *store.Config) { cfg.FlatFiles = true })
 	app.sidebarW.Set(220)
 	app.runOn("mark-viewed", "api/handler.go")
@@ -2289,7 +2289,7 @@ func TestSelectLineRange(t *testing.T) {
 		tt.Press(ui.Point{X: 822, Y: 143}, ui.Shift)
 		tt.Release(ui.Point{X: 822, Y: 143})
 		tt.Frame()
-		if selection, ok := app.diffs["api/handler.go"].state.SelectedLines(); !ok || selection.Start != 0 || selection.End != 2 {
+		if selection, ok := app.loaded.Get().diffs["api/handler.go"].state().SelectedLines(); !ok || selection.Start != 0 || selection.End != 2 {
 			t.Fatalf("selected %+v, %v", selection, ok)
 		}
 	}
@@ -2299,7 +2299,7 @@ func TestSelectLineRange(t *testing.T) {
 		if th == nil || th.Anchor.Start != 1 || th.Anchor.End != 3 {
 			t.Errorf("thread from %s = %+v", how, th)
 		}
-		if _, ok := app.diffs["api/handler.go"].state.SelectedLines(); ok {
+		if _, ok := app.loaded.Get().diffs["api/handler.go"].state().SelectedLines(); ok {
 			t.Errorf("selection kept after %s", how)
 		}
 	}
@@ -2439,8 +2439,8 @@ func TestGroupItem(t *testing.T) {
 // bar's shortcuts, with the keyboard focus in them.
 func TestPickerShortcuts(t *testing.T) {
 	app := newTestApp(t)
-	git(t, app.repo.Root, "branch", "docs")
-	app.openRepo(app.repo.Root)
+	git(t, app.repo.Get().Root, "branch", "docs")
+	app.openRepo(app.repo.Get().Root)
 	tt := ui.NewTester(app.view, 1300, 800)
 	tt.Frame()
 	click := func(label string) {
@@ -2465,8 +2465,8 @@ func TestPickerShortcuts(t *testing.T) {
 	tt.Frame()
 	tt.Key(0, ui.KeyEnter)
 	tt.Frame()
-	if app.branchesOpen.Peek() || app.cmpr.head != "docs" {
-		t.Errorf("open = %v, branch = %q", app.branchesOpen.Peek(), app.cmpr.head)
+	if app.branchesOpen.Peek() || app.cmpr.Get().head != "docs" {
+		t.Errorf("open = %v, branch = %q", app.branchesOpen.Peek(), app.cmpr.Get().head)
 	}
 
 	click("Switch Project…")
@@ -2645,8 +2645,8 @@ func TestCommandPalette(t *testing.T) {
 
 func TestCloseRepoForgetsTheLoad(t *testing.T) {
 	app := newTestApp(t)
-	if len(app.files) == 0 || len(app.diffs) == 0 {
-		t.Fatalf("the first load read no files: %+v", app.perLoad)
+	if len(app.loaded.Get().files) == 0 || len(app.loaded.Get().diffs) == 0 {
+		t.Fatalf("the first load read no files: %+v", app.loaded.Get())
 	}
 	app.queue = make(chan func(), 64)
 	app.refresh()
@@ -2659,8 +2659,8 @@ func TestCloseRepoForgetsTheLoad(t *testing.T) {
 	if !app.loader.idle() {
 		t.Error("the load still runs")
 	}
-	if app.snap != nil || len(app.files) != 0 || len(app.diffs) != 0 {
-		t.Errorf("the closed project keeps %d files and %d diffs", len(app.files), len(app.diffs))
+	if app.loaded.Get().snap != nil || len(app.loaded.Get().files) != 0 || len(app.loaded.Get().diffs) != 0 {
+		t.Errorf("the closed project keeps %d files and %d diffs", len(app.loaded.Get().files), len(app.loaded.Get().diffs))
 	}
 }
 
@@ -2682,8 +2682,8 @@ func TestWelcomeList(t *testing.T) {
 	tt.Frame()
 	tt.Key(0, ui.KeyEnter)
 	tt.Frame()
-	if app.repo == nil || app.repo.Root != want {
-		t.Fatalf("opened %v, want %s", app.repo, want)
+	if app.repo.Get() == nil || app.repo.Get().Root != want {
+		t.Fatalf("opened %v, want %s", app.repo.Get(), want)
 	}
 }
 
@@ -2826,30 +2826,30 @@ func TestScopeShowsAtOnce(t *testing.T) {
 	}}}
 	app.queue = make(chan func(), 64)
 	app.reload()
-	if !app.loader.switching() || len(app.files) == 0 {
-		t.Fatalf("switching %v, files %d", app.loader.switching(), len(app.files))
+	if !app.loader.switching() || len(app.loaded.Get().files) == 0 {
+		t.Fatalf("switching %v, files %d", app.loader.switching(), len(app.loaded.Get().files))
 	}
 	(<-app.queue)()
-	if !app.loader.idle() || len(app.files) == 0 {
-		t.Fatalf("idle %v, files %d", app.loader.idle(), len(app.files))
+	if !app.loader.idle() || len(app.loaded.Get().files) == 0 {
+		t.Fatalf("idle %v, files %d", app.loader.idle(), len(app.loaded.Get().files))
 	}
-	if diff := app.diffs["api/handler.go"]; diff == nil || diff.state == nil {
+	if diff := app.loaded.Get().diffs["api/handler.go"]; diff == nil || diff.state() == nil {
 		t.Error("the file of the snippet is not read with the changes")
 	}
-	if diff := app.diffs["cache/cache.go"]; diff == nil || !diff.loading {
+	if diff := app.loaded.Get().diffs["cache/cache.go"]; diff == nil || !diff.body.Get().loading {
 		t.Error("the other file is read before the changes show")
 	}
 
 	// A new scope shows once its changes are read.
-	old := app.scope
-	commit := gitx.Scope{Kind: gitx.ScopeCommit, Commit: app.commits.rows[0].SHA}
+	old := app.scope.Get()
+	commit := gitx.Scope{Kind: gitx.ScopeCommit, Commit: app.commits.Get().rows[0].SHA}
 	app.setScope(commit)
-	if app.scope != old || app.chosen != commit || !app.loader.switching() {
-		t.Fatalf("scope %+v, chosen %+v, switching %v", app.scope, app.chosen, app.loader.switching())
+	if app.scope.Get() != old || app.chosen.Get() != commit || !app.loader.switching() {
+		t.Fatalf("scope %+v, chosen %+v, switching %v", app.scope.Get(), app.chosen.Get(), app.loader.switching())
 	}
 	waitLoad(t, app, "the commit")
-	if app.scope != commit || app.page() != overview {
-		t.Errorf("scope %+v, page %q", app.scope, app.page().String())
+	if app.scope.Get() != commit || app.page() != overview {
+		t.Errorf("scope %+v, page %q", app.scope.Get(), app.page().String())
 	}
 }
 
@@ -2857,21 +2857,21 @@ func TestScopeShowsAtOnce(t *testing.T) {
 // and refreshes while the commit is.
 func TestScopeLoadsInOrder(t *testing.T) {
 	app := newTestApp(t)
-	commit := gitx.Scope{Kind: gitx.ScopeCommit, Commit: app.commits.rows[0].SHA}
+	commit := gitx.Scope{Kind: gitx.ScopeCommit, Commit: app.commits.Get().rows[0].SHA}
 	app.queue = make(chan func(), 64)
-	app.openRepo(app.repo.Root)
+	app.openRepo(app.repo.Get().Root)
 	app.setScope(commit)
 	waitLoad(t, app, "the commit")
-	if app.scope != commit || app.rev.Scope != commit {
-		t.Fatalf("scope %+v, review of %+v", app.scope, app.rev.Scope)
+	if app.scope.Get() != commit || app.rev.Scope != commit {
+		t.Fatalf("scope %+v, review of %+v", app.scope.Get(), app.rev.Scope)
 	}
 
 	uncommitted := gitx.Scope{Kind: gitx.ScopeUncommitted}
 	app.setScope(uncommitted)
 	app.refresh()
 	waitLoad(t, app, "the uncommitted changes")
-	if app.scope != uncommitted || app.chosen != uncommitted {
-		t.Errorf("scope %+v, chosen %+v", app.scope, app.chosen)
+	if app.scope.Get() != uncommitted || app.chosen.Get() != uncommitted {
+		t.Errorf("scope %+v, chosen %+v", app.scope.Get(), app.chosen.Get())
 	}
 }
 
@@ -2924,8 +2924,8 @@ func TestOverlaysCloseEachOther(t *testing.T) {
 // the keyboard focus. Cmd+1 puts it on the page.
 func TestOverlayFocus(t *testing.T) {
 	app := newTestApp(t)
-	git(t, app.repo.Root, "branch", "docs")
-	app.openRepo(app.repo.Root)
+	git(t, app.repo.Get().Root, "branch", "docs")
+	app.openRepo(app.repo.Get().Root)
 	app.cfg.Update(func(cfg *store.Config) { cfg.AddRecent(fixtureRepo(t)) })
 	tt := ui.NewTester(app.view, 1300, 800)
 	tt.Frame()
@@ -3263,7 +3263,7 @@ func TestFoldPinnedCard(t *testing.T) {
 // code the snippets had while the review was current.
 func TestEarlierReviewPage(t *testing.T) {
 	app := newTestApp(t)
-	dir := app.repo.Root
+	dir := app.repo.Get().Root
 	answer := "```json\n" + `{"summary": "Lower-case keys.", "steps": [{"title": "Keys", "text": "a", "refs": [{"file": "cache/cache.go", "side": "new", "start": 5, "end": 7, "why": "the call"}]}], "groups": []}` + "\n```"
 	fake := newFakeAgent(t, app)
 	fake.answer("s1", answer)
@@ -3319,7 +3319,7 @@ func TestEarlierReviewPage(t *testing.T) {
 // walkthroughs, its questions with their follow-ups, and its comments.
 func TestEarlierReviewInFull(t *testing.T) {
 	app := newTestApp(t)
-	rev := review.New(app.repo.Root, gitx.Scope{Kind: gitx.ScopeArchived, From: "p1"})
+	rev := review.New(app.repo.Get().Root, gitx.Scope{Kind: gitx.ScopeArchived, From: "p1"})
 	rev.Overview = &review.Overview{ID: "ov", Agent: agent.Claude, Generated: time.Now(), Walk: &review.Walkthrough{
 		Summary: "Root summary.",
 		Steps: []review.Step{{ID: "s1", Title: "Root step", Refs: []review.Ref{
@@ -3360,7 +3360,7 @@ func TestEarlierReviewInFull(t *testing.T) {
 func TestOverviewShowsCommitMessage(t *testing.T) {
 	app := newTestApp(t)
 	app.queue = make(chan func(), 64)
-	git(t, app.repo.Root, "commit", "-qam", "Lower the cache keys\n\nKeys differ only by case in some callers.")
+	git(t, app.repo.Get().Root, "commit", "-qam", "Lower the cache keys\n\nKeys differ only by case in some callers.")
 	app.setScope(gitx.Scope{Kind: gitx.ScopeCommit, Commit: "HEAD"})
 	waitLoad(t, app, "the commit")
 	tt := ui.NewTester(app.view, 1300, 900)
@@ -3390,8 +3390,8 @@ func TestCommitRowShowsOverviewState(t *testing.T) {
 	fake := newFakeAgent(t, app)
 	fake.answer("o1", sessionsAnswer)
 	fake.hold()
-	pump(t, app, "the commit list", func() bool { return len(app.commits.rows) > 0 })
-	commit := gitx.Scope{Kind: gitx.ScopeCommit, Commit: app.commits.rows[0].SHA}
+	pump(t, app, "the commit list", func() bool { return len(app.commits.Get().rows) > 0 })
+	commit := gitx.Scope{Kind: gitx.ScopeCommit, Commit: app.commits.Get().rows[0].SHA}
 	app.setScope(commit)
 	waitLoad(t, app, "the commit")
 	rev := app.rev

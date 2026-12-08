@@ -115,7 +115,7 @@ func (app *app) gitChanged(repo *gitx.Repo, gitDir string) {
 		return
 	}
 	app.update(func() {
-		if app.repo == repo {
+		if app.repo.Get() == repo {
 			app.refresh()
 		}
 	})
@@ -134,7 +134,7 @@ func (app *app) worktreeChanged(ctx context.Context, repo *gitx.Repo, events []m
 	if slices.ContainsFunc(dirs, touchesPrompts) {
 		prompts, problems := readRepoPrompts(repo.Root)
 		app.update(func() {
-			if app.repo == repo {
+			if app.repo.Get() == repo {
 				app.repoPrompts.Set(prompts)
 				app.promptProblems.Set(problems)
 			}
@@ -148,7 +148,7 @@ func (app *app) worktreeChanged(ctx context.Context, repo *gitx.Repo, events []m
 		return
 	}
 	app.update(func() {
-		if app.repo == repo && app.scope.Kind == gitx.ScopeUncommitted {
+		if app.repo.Get() == repo && app.scope.Get().Kind == gitx.ScopeUncommitted {
 			app.reload()
 		}
 	})

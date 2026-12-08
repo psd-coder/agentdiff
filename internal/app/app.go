@@ -34,13 +34,39 @@ const (
 )
 
 type fileDiff struct {
-	change  gitx.FileChange
-	state   *editor.DiffState
-	err     string
-	loading bool
-	// oldCode and newCode highlight the code snippets of each side.
+	change gitx.FileChange
+	body   *ui.Signal[fileBody]
+	// selected is the lines the reader selected.
+	selected *ui.Signal[selectedLines]
+	// oldCode and newCode highlight the code snippets of each side, once
+	// the file is read.
 	oldCode, newCode editor.Highlighter
 }
+
+// fileBody is the diff of a file, or why there is none yet.
+type fileBody struct {
+	loading bool
+	err     string
+	state   *editor.DiffState
+}
+
+type selectedLines struct {
+	lines editor.DiffLineRange
+	any   bool
+}
+
+func newFileDiff(change gitx.FileChange) *fileDiff {
+	return &fileDiff{change: change, body: ui.NewSignal(fileBody{loading: true}), selected: ui.NewSignal(selectedLines{})}
+}
+
+// state is the diff of the file, nil until the file is read.
+func (diff *fileDiff) state() *editor.DiffState { return diff.body.Get().state }
+
+func (diff *fileDiff) selectLines(selected selectedLines) {
+	diff.state().SetSelectedLines(selected.lines, selected.any)
+	diff.selected.Set(selected)
+}
+
 type app struct {
 	win *mygo.Window
 	// version changes after each change of the state, for the views that
@@ -73,21 +99,21 @@ type app struct {
 	// askConfirm replaces the confirm dialog in tests, when set.
 	askConfirm func(message, detail, button string, fn func())
 
-	repo    *gitx.Repo
+	repo    *ui.Signal[*gitx.Repo]
 	repoErr *ui.Signal[string]
-	cmpr    comparison
-	commits commitList
+	cmpr    *ui.Store[comparison]
+	commits *ui.Store[commitList]
 
-	scope gitx.Scope
+	scope *ui.Signal[gitx.Scope]
 	// chosen is the scope the user opened last, which the list of
 	// changes shows chosen while it loads.
-	chosen gitx.Scope
+	chosen *ui.Signal[gitx.Scope]
 	// picks counts the scopes chosen, so that the scope a project opens
 	// on does not replace one the user chose while it was read.
 	picks  int
 	rev    *review.Review
 	loader *scopeLoader
-	perLoad
+	loaded *ui.Signal[*perLoad]
 	// grouped caches groups, which a frame reads several times.
 	grouped groupsCache
 
@@ -247,16 +273,16 @@ type perLoad struct {
 	patchKnown bool
 	diffs      map[string]*fileDiff
 	// extra holds the files the code snippets show that are not changed.
-	extra map[string]*extraFile
+	extra *ui.Store[map[string]*extraFile]
 	// commit is the commit under review, for a commit scope.
 	commit *gitx.Commit
 	// movedTo is the commit that now holds the changes a stale overview
 	// of the uncommitted changes was written for.
-	movedTo string
+	movedTo *ui.Signal[string]
 }
 
-func newPerLoad() perLoad {
-	return perLoad{diffs: map[string]*fileDiff{}, extra: map[string]*extraFile{}}
+func newPerLoad() *perLoad {
+	return &perLoad{diffs: map[string]*fileDiff{}, extra: ui.NewStore(map[string]*extraFile{}), movedTo: ui.NewSignal("")}
 }
 
 func newApp(storage store.Store) *app {
@@ -265,7 +291,6 @@ func newApp(storage store.Store) *app {
 		cfg:            ui.NewStore(storage.LoadConfig()),
 		version:        ui.NewSignal(0),
 		startAgent:     agent.Run,
-		perLoad:        newPerLoad(),
 		perReview:      newPerReview(),
 		reviews:        continuity.New(storage),
 		logPct:         ui.NewSignal[float32](logPercent),
@@ -280,6 +305,12 @@ func newApp(storage store.Store) *app {
 		recording:      ui.NewSignal(""),
 		keysNote:       ui.NewSignal(""),
 		saveErr:        ui.NewSignal(""),
+		repo:           ui.NewSignal[*gitx.Repo](nil),
+		cmpr:           ui.NewStore(comparison{}),
+		commits:        ui.NewStore(commitList{}),
+		scope:          ui.NewSignal(gitx.Scope{}),
+		chosen:         ui.NewSignal(gitx.Scope{}),
+		loaded:         ui.NewSignal(newPerLoad()),
 		repoPrompts:    ui.NewSignalFunc(review.Prompts(nil), maps.Equal),
 		promptProblems: ui.NewSignalFunc([]string(nil), slices.Equal),
 		groupsFolded:   ui.NewSet[string](),
@@ -339,7 +370,7 @@ func (app *app) openRepo(path string) {
 		app.repoErr.Set(err.Error())
 		return
 	}
-	app.repo = repo
+	app.repo.Set(repo)
 	app.repoErr.Set("")
 	app.hideWelcome()
 	app.prompts(repo.Root)
@@ -353,8 +384,8 @@ func (app *app) openRepo(path string) {
 			}
 		}()
 	}
-	app.cmpr = comparison{}
-	app.commits.reset()
+	app.cmpr.Set(comparison{})
+	app.commits.Update((*commitList).reset)
 	app.loader.reset()
 	// The uncommitted changes show at once, so the window always has a
 	// review. A clean working tree leaves them once git answers.
@@ -368,11 +399,13 @@ func (app *app) openRepo(path string) {
 		err = cmp.Or(err, lerr)
 		dirty := hasUncommitted(ctx, repo)
 		app.update(func() {
-			if app.repo != repo {
+			if app.repo.Get() != repo {
 				return
 			}
-			app.cmpr.branch, app.cmpr.base, app.cmpr.branches, app.cmpr.worktrees = branch, base, branches, trees
-			app.cmpr.err = errText(err)
+			app.cmpr.Update(func(cmpr *comparison) {
+				cmpr.branch, cmpr.base, cmpr.branches, cmpr.worktrees = branch, base, branches, trees
+				cmpr.err = errText(err)
+			})
 			if app.picks == picks && !dirty {
 				app.openCheckedOut(false)
 			}
@@ -398,7 +431,7 @@ func hasUncommitted(ctx context.Context, repo *gitx.Repo) bool {
 // branch since its base, or else its newest commit once the commit list
 // lands. The caller reads the commit list next.
 func (app *app) openCheckedOut(dirty bool) {
-	all, hasAll := app.cmpr.allScope()
+	all, hasAll := app.cmpr.Get().allScope()
 	switch {
 	case dirty:
 		app.setScope(gitx.Scope{Kind: gitx.ScopeUncommitted})
@@ -407,27 +440,27 @@ func (app *app) openCheckedOut(dirty bool) {
 	default:
 		// The empty uncommitted changes show until the commit list lands.
 		app.setScope(gitx.Scope{Kind: gitx.ScopeUncommitted})
-		app.commits.newest = true
+		app.openNewest(true)
 	}
 }
 
 // closeRepo goes back to the welcome screen.
 func (app *app) closeRepo() {
-	app.repo = nil
+	app.repo.Set(nil)
 	app.repoPrompts.Set(nil)
 	app.promptProblems.Set(nil)
 	app.unwatch()
 	app.loader.reset()
-	app.perLoad = newPerLoad()
+	app.loaded.Set(newPerLoad())
 	app.projectsOpen.Set(false)
-	app.commits.reset()
+	app.commits.Update((*commitList).reset)
 	app.showWelcome()
 }
 
 // compare reviews branch against base, as picked in the Compare dialog.
 func (app *app) compare(branch, base string) {
-	scope, all := app.cmpr.compare(branch, base)
-	app.showComparison(scope, all)
+	app.cmpr.Update(func(cmpr *comparison) { cmpr.compare(branch, base) })
+	app.showComparison()
 }
 
 // pickBranch lists the commits of branch and opens all its changes.
@@ -435,21 +468,23 @@ func (app *app) compare(branch, base string) {
 // the checked-out branch, or its newest commit when it has none, and the
 // newest commit of another branch.
 func (app *app) pickBranch(branch string) {
-	scope, all := app.cmpr.pick(branch)
-	app.showComparison(scope, all)
+	app.cmpr.Update(func(cmpr *comparison) { cmpr.pick(branch) })
+	app.showComparison()
 }
 
-func (app *app) showComparison(scope gitx.Scope, all bool) {
-	app.commits.newest = !all && app.cmpr.head != ""
+func (app *app) showComparison() {
+	cmpr := app.cmpr.Get()
+	scope, all := cmpr.allScope()
+	app.openNewest(!all && cmpr.head != "")
 	switch {
 	case all:
 		app.setScope(scope)
-	case app.cmpr.head == "":
-		repo, picks := app.repo, app.picks
+	case cmpr.head == "":
+		repo, picks := app.repo.Get(), app.picks
 		app.async(func() {
 			dirty := hasUncommitted(context.Background(), repo)
 			app.update(func() {
-				if app.repo == repo && app.picks == picks {
+				if app.repo.Get() == repo && app.picks == picks {
 					app.openCheckedOut(dirty)
 					app.loadCommits()
 				}
@@ -462,7 +497,8 @@ func (app *app) showComparison(scope gitx.Scope, all bool) {
 
 // setRange reviews the changes between two revisions.
 func (app *app) setRange(from, to string) {
-	scope := app.cmpr.setRange(from, to)
+	scope := gitx.Scope{Kind: gitx.ScopeRange, From: from, To: to}
+	app.cmpr.Update(func(cmpr *comparison) { cmpr.rng = &scope })
 	app.loadCommits()
 	app.setScope(scope)
 }
@@ -470,7 +506,7 @@ func (app *app) setRange(from, to string) {
 // syncBranch reads the checked-out branch again, to follow a checkout
 // made outside the app.
 func (app *app) syncBranch() {
-	repo := app.repo
+	repo := app.repo.Get()
 	if repo == nil {
 		return
 	}
@@ -479,23 +515,22 @@ func (app *app) syncBranch() {
 		branch, err := repo.CurrentBranch(ctx)
 		if err != nil {
 			app.update(func() {
-				if app.repo == repo {
-					app.cmpr.err = err.Error()
+				if app.repo.Get() == repo {
+					app.cmpr.Update(func(cmpr *comparison) { cmpr.err = err.Error() })
 				}
 			})
 			return
 		}
 		branches, trees, err := readBranches(ctx, repo)
 		app.update(func() {
-			if app.repo != repo {
+			if app.repo.Get() != repo {
 				return
 			}
-			app.cmpr.err = errText(err)
-			app.cmpr.worktrees = trees
-			if branch != app.cmpr.branch {
+			app.cmpr.Update(func(cmpr *comparison) { cmpr.err, cmpr.worktrees = errText(err), trees })
+			if branch != app.cmpr.Get().branch {
 				app.checkedOut(branch, branches)
 			} else {
-				app.cmpr.branches = branches
+				app.cmpr.Update(func(cmpr *comparison) { cmpr.branches = branches })
 			}
 		})
 	})
@@ -520,15 +555,18 @@ func errText(err error) string {
 // checkedOut moves the app to a newly checked-out branch. A branch scope
 // keeps reviewing the same branch, so its review stays.
 func (app *app) checkedOut(branch string, branches []string) {
-	if to, ok := app.cmpr.checkedOut(branch, branches, app.scope); ok && app.reviews.Rescope(app.rev, to) {
-		app.scope = to
+	var to gitx.Scope
+	var same bool
+	app.cmpr.Update(func(cmpr *comparison) { to, same = cmpr.checkedOut(branch, branches, app.scope.Get()) })
+	if same && app.reviews.Rescope(app.rev, to) {
+		app.scope.Set(to)
 	}
 	app.loadCommits()
 	app.reload()
 }
 
 func (app *app) refresh() {
-	if app.repo == nil {
+	if app.repo.Get() == nil {
 		return
 	}
 	app.reload()
@@ -538,9 +576,12 @@ func (app *app) refresh() {
 
 // loadCommits reads the commit list again, for the range in view.
 func (app *app) loadCommits() {
-	repo := app.repo
-	base, head := app.cmpr.listRange()
-	gen, limit := app.commits.read(repo.Root + "\x00" + base + ".." + cmp.Or(head, app.cmpr.branch))
+	repo := app.repo.Get()
+	base, head := app.cmpr.Get().listRange()
+	var gen, limit int
+	app.commits.Update(func(list *commitList) {
+		gen, limit = list.read(repo.Root + "\x00" + base + ".." + cmp.Or(head, app.cmpr.Get().branch))
+	})
 	app.async(func() {
 		ctx := context.Background()
 		cl, err := repo.CommitLog(ctx, base, head)
@@ -553,8 +594,10 @@ func (app *app) loadCommits() {
 			commits, err = cl.Page(ctx, 0, limit)
 		}
 		app.update(func() {
-			if sha := app.commits.listed(gen, cl, commits, total, err); sha != "" {
-				app.setScope(gitx.Scope{Kind: gitx.ScopeCommit, Commit: sha})
+			newest := ""
+			app.commits.Update(func(list *commitList) { newest = list.listed(gen, cl, commits, total, err) })
+			if newest != "" {
+				app.setScope(gitx.Scope{Kind: gitx.ScopeCommit, Commit: newest})
 			}
 		})
 	})
@@ -563,28 +606,38 @@ func (app *app) loadCommits() {
 // readCommitPage reads the page after the commits read, unless a read
 // runs. last is the last commit in view.
 func (app *app) readCommitPage(last int) {
-	gen, from, ok := app.commits.readPage(last)
+	var gen, from int
+	var ok bool
+	app.commits.Update(func(list *commitList) { gen, from, ok = list.readPage(last) })
 	if !ok {
 		return
 	}
-	cl := app.commits.log
+	cl := app.commits.Get().log
 	app.async(func() {
 		page, err := cl.Page(context.Background(), from, commitPage)
-		app.update(func() { app.commits.paged(gen, page, err) })
+		app.update(func() {
+			app.commits.Update(func(list *commitList) { list.paged(gen, page, err) })
+		})
 	})
+}
+
+// openNewest tells whether to open the newest commit once the commit list
+// lands.
+func (app *app) openNewest(open bool) {
+	app.commits.Update(func(list *commitList) { list.newest = open })
 }
 
 func (app *app) setScope(scope gitx.Scope) {
 	app.picks++
-	app.commits.newest = false
-	app.chosen = scope
+	app.openNewest(false)
+	app.chosen.Set(scope)
 	app.load(scope, true)
 }
 
 // reload reads the changes of the scope again, keeping the review: of
 // the scope being loaded, if one is.
 func (app *app) reload() {
-	loadAgain := app.loader.again(app.scope)
+	loadAgain := app.loader.again(app.scope.Get())
 	app.load(loadAgain.scope, loadAgain.fresh)
 }
 
@@ -594,7 +647,8 @@ func (app *app) enterScope(scope gitx.Scope, rev *review.Review) {
 		app.saveReview()
 	}
 	app.reviews.ClearAdopted()
-	app.scope, app.rev = scope, rev
+	app.scope.Set(scope)
+	app.rev = rev
 	app.targets.seen(rev, review.TargetOverview)
 }
 
@@ -604,16 +658,16 @@ func (app *app) enterScope(scope gitx.Scope, rev *review.Review) {
 func (app *app) load(scope gitx.Scope, fresh bool) {
 	rev, page := app.rev, app.page()
 	if fresh {
-		rev, page = app.reviews.Of(app.repo.Root, scope), overview
+		rev, page = app.reviews.Of(app.repo.Get().Root, scope), overview
 	}
 	if !app.loader.shown {
 		if fresh {
 			app.enterScope(scope, rev)
 		}
-		app.perLoad = newPerLoad()
+		app.loaded.Set(newPerLoad())
 	}
 	app.loader.start(loadRequest{
-		repo: app.repo, scopeLoad: scopeLoad{scope, fresh}, rev: rev,
+		repo: app.repo.Get(), scopeLoad: scopeLoad{scope, fresh}, rev: rev,
 		first: app.firstPaint(rev, page, fresh),
 	})
 }
@@ -623,31 +677,31 @@ func (app *app) scopeLanded(ld landing) {
 	if ld.enter {
 		app.enterScope(ld.scope, ld.rev)
 	}
-	app.perLoad = ld.perLoad
-	if app.loadErr != "" {
+	app.loaded.Set(ld.perLoad)
+	if app.loaded.Get().loadErr != "" {
 		return
 	}
 	app.settle(ld.cont.Decide(app.rev, app.runner.reviewBusy))
 	for p, c := range ld.first {
-		if app.diffs[p] != nil {
+		if app.loaded.Get().diffs[p] != nil {
 			app.setContents(c.change, c.oldText, c.newText, c.err)
 		} else {
-			app.extra[p] = newExtraFile(p, c.newText, c.err)
+			app.setExtra(p, newExtraFile(p, c.newText, c.err))
 		}
 	}
 	app.leaveGone()
 }
 
-func (app *app) commitsLocated(movedTo string) { app.movedTo = movedTo }
+func (app *app) commitsLocated(movedTo string) { app.loaded.Get().movedTo.Set(movedTo) }
 
 // fileRead shows a file a load read after it landed: a changed file, or
 // a file outside the changes that a code snippet shows.
 func (app *app) fileRead(fileRead contents) {
-	if app.diffs[fileRead.change.Path] != nil {
+	if app.loaded.Get().diffs[fileRead.change.Path] != nil {
 		app.setContents(fileRead.change, fileRead.oldText, fileRead.newText, fileRead.err)
 		return
 	}
-	app.extra[fileRead.change.Path] = newExtraFile(fileRead.change.Path, fileRead.newText, fileRead.err)
+	app.setExtra(fileRead.change.Path, newExtraFile(fileRead.change.Path, fileRead.newText, fileRead.err))
 	if app.keepSnippets() {
 		app.saveReview()
 	}
@@ -722,11 +776,11 @@ func (app *app) restoreArchived(earlier *continuity.Earlier) {
 // opens the commit.
 func (app *app) moveArchived(earlier *continuity.Earlier) {
 	to := gitx.Scope{Kind: gitx.ScopeCommit, Commit: earlier.Probably}
-	app.showNext(app.reviews.MoveTo(app.repo.Root, earlier, to, app.runner.reviewBusy), "Could not move the review")
+	app.showNext(app.reviews.MoveTo(app.repo.Get().Root, earlier, to, app.runner.reviewBusy), "Could not move the review")
 }
 
 func (app *app) deleteArchived(earlier *continuity.Earlier) {
-	app.showNext(app.reviews.Delete(app.repo.Root, earlier), "Could not delete the review")
+	app.showNext(app.reviews.Delete(app.repo.Get().Root, earlier), "Could not delete the review")
 }
 
 // showNext shows what an action on an archived review did. When the
@@ -745,7 +799,7 @@ func (app *app) showNext(next continuity.Next, failed string) {
 	if next.Open == nil {
 		return
 	}
-	if *next.Open == app.scope {
+	if *next.Open == app.scope.Get() {
 		app.openPage(overview)
 	} else {
 		app.setScope(*next.Open)
@@ -753,28 +807,27 @@ func (app *app) showNext(next continuity.Next, failed string) {
 }
 
 func (app *app) setContents(change gitx.FileChange, oldText, newText string, err error) {
-	diff := app.diffs[change.Path]
+	diff := app.loaded.Get().diffs[change.Path]
 	if diff == nil {
 		return
 	}
-	diff.loading = false
 	switch {
 	case errors.Is(err, gitx.ErrBinary):
-		diff.err = "Binary file"
+		diff.body.Set(fileBody{err: "Binary file"})
 		return
 	case errors.Is(err, gitx.ErrTooLarge):
-		diff.err = "File too large to show"
+		diff.body.Set(fileBody{err: "File too large to show"})
 		return
 	case err != nil:
-		diff.err = err.Error()
+		diff.body.Set(fileBody{err: err.Error()})
 		return
 	}
 	lang := languageFor(change.Path)
 	before, after := editor.NewBuffer(oldText), editor.NewBuffer(newText)
 	before.SetLanguage(lang)
 	after.SetLanguage(lang)
-	diff.state = &editor.DiffState{Old: before, New: after, LineHeight: diffLineHeight, LineSelection: true, Wrap: false}
 	diff.oldCode, diff.newCode = highlighterOf(before), highlighterOf(after)
+	diff.body.Set(fileBody{state: &editor.DiffState{Old: before, New: after, LineHeight: diffLineHeight, LineSelection: true, Wrap: false}})
 	if app.keepSnippets() {
 		app.saveReview()
 	}
@@ -806,8 +859,8 @@ func (app *app) keepSnippets() bool {
 }
 
 func (app *app) fileNames() []string {
-	out := make([]string, len(app.files))
-	for i, f := range app.files {
+	out := make([]string, len(app.loaded.Get().files))
+	for i, f := range app.loaded.Get().files {
 		out[i] = f.Path
 	}
 	return out
@@ -849,7 +902,7 @@ func (app *app) isFolded(file string) bool {
 	if folded, ok := app.folded.Get()[file]; ok {
 		return folded
 	}
-	if diff := app.diffs[file]; diff != nil && diff.change.Additions+diff.change.Deletions > bigFileLines {
+	if diff := app.loaded.Get().diffs[file]; diff != nil && diff.change.Additions+diff.change.Deletions > bigFileLines {
 		return true
 	}
 	return app.rev.Viewed[file]
@@ -866,7 +919,7 @@ func (app *app) groups() []review.Group {
 	if app.rev.Overview != nil {
 		from = app.rev.Overview.Groups
 	}
-	if cache := &app.grouped; sameSlice(cache.from, from) && sameSlice(cache.files, app.files) {
+	if cache := &app.grouped; sameSlice(cache.from, from) && sameSlice(cache.files, app.loaded.Get().files) {
 		return cache.groups
 	}
 	var groups []review.Group
@@ -875,7 +928,7 @@ func (app *app) groups() []review.Group {
 	} else {
 		groups = review.DirectoryGroups(app.fileNames())
 	}
-	app.grouped = groupsCache{groups: groups, ids: groupIDs(groups), from: from, files: app.files}
+	app.grouped = groupsCache{groups: groups, ids: groupIDs(groups), from: from, files: app.loaded.Get().files}
 	return groups
 }
 
@@ -925,7 +978,7 @@ func sameSlice[Element any](first, second []Element) bool {
 // startOver forgets the review of the current scope: its overview,
 // threads and viewed files.
 func (app *app) startOver() {
-	rev, err := app.reviews.StartOver(app.repo.Root, app.scope)
+	rev, err := app.reviews.StartOver(app.repo.Get().Root, app.scope.Get())
 	if err != nil {
 		app.showError("Could not start the review over", err)
 		return
@@ -1012,14 +1065,14 @@ func (app *app) saved(err error) {
 }
 
 func (app *app) scopeLabel() string {
-	if app.scope.Kind == gitx.ScopeCommit {
-		for _, c := range app.commits.rows {
-			if c.SHA == app.scope.Commit {
+	if app.scope.Get().Kind == gitx.ScopeCommit {
+		for _, c := range app.commits.Get().rows {
+			if c.SHA == app.scope.Get().Commit {
 				return fmt.Sprintf("%s %s", c.Short, c.Subject)
 			}
 		}
 	}
-	return app.scope.Label()
+	return app.scope.Get().Label()
 }
 
 func (app *app) openThread(id string) {
@@ -1060,13 +1113,13 @@ func (app *app) newThread(anchor review.Anchor) {
 
 // quoteLines returns lines start..end (1-based) of a side of a file.
 func (app *app) quoteLines(path string, side review.Side, start, end int) string {
-	diff := app.diffs[path]
-	if diff == nil || diff.state == nil {
+	diff := app.loaded.Get().diffs[path]
+	if diff == nil || diff.state() == nil {
 		return ""
 	}
-	buf := diff.state.New
+	buf := diff.state().New
 	if side == review.SideOld {
-		buf = diff.state.Old
+		buf = diff.state().Old
 	}
 	var lines []string
 	for i := start - 1; i < end && i < buf.LineCount(); i++ {

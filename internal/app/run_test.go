@@ -50,7 +50,7 @@ func TestStopOverviewKeepsOldContent(t *testing.T) {
 		t.Errorf("texts %q", tt.Texts())
 	}
 	snapshot(t, tt, "overview-stopped")
-	saved := app.store.LoadReview(app.repo.Root, app.scope).Overview
+	saved := app.store.LoadReview(app.repo.Get().Root, app.scope.Get()).Overview
 	if saved == nil || saved.Err != "Stopped" {
 		t.Errorf("saved overview %+v", saved)
 	}
@@ -61,7 +61,7 @@ func TestStopOverviewKeepsOldContent(t *testing.T) {
 // the review that went to the archive keeps its walks, and nothing runs.
 func TestRegenerateWalkAfterReloadInDialog(t *testing.T) {
 	app := newTestApp(t)
-	dir := app.repo.Root
+	dir := app.repo.Get().Root
 	answer := "```json\n" + `{"summary": "Lower-case keys.", "steps": [{"title": "A", "text": "a"}], "groups": []}` + "\n```"
 	fake := newFakeAgent(t, app)
 	fake.answer("s1", answer)

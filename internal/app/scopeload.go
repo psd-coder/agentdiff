@@ -5,6 +5,8 @@ import (
 	"log"
 	"slices"
 
+	"github.com/egoist/mygo/ui"
+
 	"github.com/psd-coder/agentdiff/internal/continuity"
 	"github.com/psd-coder/agentdiff/internal/gitx"
 	"github.com/psd-coder/agentdiff/internal/review"
@@ -21,7 +23,7 @@ type scopeLoader struct {
 	sink    loadSink
 
 	gen     int
-	phase   loadPhase
+	phase   *ui.Signal[loadPhase]
 	pending scopeLoad
 	cancel  context.CancelFunc
 	// shown is set once a load landed, and stays while the next load
@@ -74,7 +76,7 @@ type landing struct {
 	// enter is set when the window enters the scope only now, after it
 	// showed the scope before while the load ran.
 	enter   bool
-	perLoad perLoad
+	perLoad *perLoad
 	// first holds the files of the first page, by path.
 	first map[string]contents
 	cont  *continuity.Load
@@ -89,7 +91,7 @@ type contents struct {
 }
 
 func newScopeLoader(reviews *continuity.Reviews, async, update func(func()), sink loadSink) *scopeLoader {
-	return &scopeLoader{reviews: reviews, async: async, update: update, sink: sink}
+	return &scopeLoader{reviews: reviews, async: async, update: update, sink: sink, phase: ui.NewSignal(loadIdle)}
 }
 
 // start reads the changes of req.scope and the files of the first page,
@@ -103,9 +105,9 @@ func (loader *scopeLoader) start(req loadRequest) {
 	loader.gen++
 	gen, keep := loader.gen, loader.shown
 	loader.pending = req.scopeLoad
-	loader.phase = loadFirst
+	loader.phase.Set(loadFirst)
 	if keep {
-		loader.phase = loadSwitch
+		loader.phase.Set(loadSwitch)
 	}
 	cont := loader.reviews.Begin(req.repo.Root, req.scope, req.rev)
 	loader.async(func() {
@@ -123,7 +125,7 @@ func (loader *scopeLoader) start(req loadRequest) {
 			if gen != loader.gen {
 				return
 			}
-			loader.phase = loadIdle
+			loader.phase.Set(loadIdle)
 			if err == nil {
 				loader.shown = true
 			}
@@ -162,7 +164,7 @@ func (loader *scopeLoader) start(req loadRequest) {
 // again is the scope a reload reads, and whether it opens anew: the
 // scope of the load that runs, or else current.
 func (loader *scopeLoader) again(current gitx.Scope) scopeLoad {
-	if loader.phase != loadIdle {
+	if loader.phase.Get() != loadIdle {
 		return loader.pending
 	}
 	return scopeLoad{scope: current}
@@ -186,7 +188,8 @@ func (loader *scopeLoader) readFile(snap *gitx.Snapshot, path string) {
 func (loader *scopeLoader) reset() {
 	loader.stop()
 	loader.gen++
-	loader.phase, loader.shown = loadIdle, false
+	loader.phase.Set(loadIdle)
+	loader.shown = false
 }
 
 func (loader *scopeLoader) stop() {
@@ -197,19 +200,19 @@ func (loader *scopeLoader) stop() {
 
 // firstLoad reports whether a load runs while the window shows no
 // changes yet.
-func (loader *scopeLoader) firstLoad() bool { return loader.phase == loadFirst }
+func (loader *scopeLoader) firstLoad() bool { return loader.phase.Get() == loadFirst }
 
 // switching reports whether a load runs while the window shows the
 // changes it showed before.
-func (loader *scopeLoader) switching() bool { return loader.phase == loadSwitch }
+func (loader *scopeLoader) switching() bool { return loader.phase.Get() == loadSwitch }
 
 // idle reports whether no load runs.
-func (loader *scopeLoader) idle() bool { return loader.phase == loadIdle }
+func (loader *scopeLoader) idle() bool { return loader.phase.Get() == loadIdle }
 
 // scopeRead is what readScope read: the changes, and the files of the
 // first page. cr reads the other files, and the caller closes it.
 type scopeRead struct {
-	perLoad perLoad
+	perLoad *perLoad
 	fpErr   error
 	first   map[string]contents
 	cr      *gitx.ContentReader
@@ -219,7 +222,7 @@ type scopeRead struct {
 // perLoad holds only the error.
 func readScope(ctx context.Context, repo *gitx.Repo, scope gitx.Scope, first []string) (scopeRead, error) {
 	out := scopeRead{perLoad: newPerLoad()}
-	loaded := &out.perLoad
+	loaded := out.perLoad
 	snap, err := repo.Snapshot(ctx, scope)
 	// A scope that does not resolve has no fingerprint either.
 	out.fpErr = err
@@ -239,7 +242,7 @@ func readScope(ctx context.Context, repo *gitx.Repo, scope gitx.Scope, first []s
 	}
 	loaded.snap, loaded.patchKnown = snap, out.fpErr == nil
 	for _, f := range loaded.files {
-		loaded.diffs[f.Path] = &fileDiff{change: f, loading: true}
+		loaded.diffs[f.Path] = newFileDiff(f)
 	}
 	if scope.Kind == gitx.ScopeCommit {
 		if cm, cerr := repo.Commit(ctx, scope.Commit); cerr == nil {
@@ -281,9 +284,9 @@ func (app *app) freshness() freshness { return app.freshnessOf(app.rev.Overview)
 // latest one has a run that writes it.
 func (app *app) freshnessOf(ov *review.Overview) freshness {
 	switch {
-	case !ov.Done() || app.loader.firstLoad() || ov.PatchID != "" && !app.patchKnown || ov == app.rev.Overview && app.busy(review.TargetOverview):
+	case !ov.Done() || app.loader.firstLoad() || ov.PatchID != "" && !app.loaded.Get().patchKnown || ov == app.rev.Overview && app.busy(review.TargetOverview):
 		return freshnessUnknown
-	case ov.Stale(app.fp.Patch, app.fileNames()):
+	case ov.Stale(app.loaded.Get().fp.Patch, app.fileNames()):
 		return overviewStale
 	}
 	return overviewFresh

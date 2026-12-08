@@ -10,6 +10,7 @@ import (
 
 	"github.com/psd-coder/agentdiff/internal/agent"
 	"github.com/psd-coder/agentdiff/internal/review"
+	"github.com/psd-coder/agentdiff/internal/store"
 )
 
 func firstKind(t *testing.T, tokens []editor.Token) editor.TokenKind {
@@ -21,9 +22,8 @@ func firstKind(t *testing.T, tokens []editor.Token) editor.TokenKind {
 }
 
 func TestSnippetOfAFileOutsideTheChangesTokenizesFromItsTop(t *testing.T) {
-	app := &app{extra: map[string]*extraFile{
-		"notes/a.go": newExtraFile("notes/a.go", "package a\n\n/*\nstill a comment\n*/\nvar x = 1\n", nil),
-	}}
+	app := newApp(store.Store{Dir: t.TempDir()})
+	app.setExtra("notes/a.go", newExtraFile("notes/a.go", "package a\n\n/*\nstill a comment\n*/\nvar x = 1\n", nil))
 	snippet, ok := app.loadedSnippet(review.Ref{File: "notes/a.go", Side: review.SideNew, Start: 4, End: 6})
 	if !ok {
 		t.Fatal("snippet not loaded")
@@ -39,7 +39,7 @@ func TestSnippetOfAFileOutsideTheChangesTokenizesFromItsTop(t *testing.T) {
 
 func TestSnippetOfAChangedFileUsesTheTextOfItsSide(t *testing.T) {
 	app := newTestApp(t)
-	change := app.diffs["cache/cache.go"].change
+	change := app.loaded.Get().diffs["cache/cache.go"].change
 	app.setContents(change, "/*\nx := 1\n*/\n", "x := 1\nx := 1\n", nil)
 
 	old, _ := app.loadedSnippet(review.Ref{File: "cache/cache.go", Side: review.SideOld, Start: 2, End: 2})
@@ -60,7 +60,8 @@ func TestSavedSnippetIsHighlighted(t *testing.T) {
 }
 
 func TestSnippetOfAnUnknownLanguageIsPlain(t *testing.T) {
-	app := &app{extra: map[string]*extraFile{"notes.unknown": newExtraFile("notes.unknown", "var x\n", nil)}}
+	app := newApp(store.Store{Dir: t.TempDir()})
+	app.setExtra("notes.unknown", newExtraFile("notes.unknown", "var x\n", nil))
 	snippet, _ := app.loadedSnippet(review.Ref{File: "notes.unknown", Side: review.SideNew, Start: 1, End: 1})
 	if tokens := snippet.tokens(); len(tokens) != 1 || tokens[0] != nil {
 		t.Errorf("tokens %v, want one plain line", tokens)

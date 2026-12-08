@@ -20,7 +20,7 @@ func (app *app) exportOptions() review.ExportOptions {
 }
 
 func (app *app) feedback() string {
-	return review.Export(app.rev, app.scope.Describe(), app.exportOptions())
+	return review.Export(app.rev, app.scope.Get().Describe(), app.exportOptions())
 }
 
 func agentPrompt(path string) string {
@@ -59,7 +59,7 @@ func (app *app) feedbackPage() {
 // in the repository can read it, and it never shows up as a change.
 func (app *app) saveFeedback() {
 	ctx := ui.Current()
-	text, repo, rev := app.feedback(), app.repo, app.rev
+	text, repo, rev := app.feedback(), app.repo.Get(), app.rev
 	go func() {
 		def := filepath.Join(repo.Root, feedbackFile)
 		if dir, err := repo.GitDir(context.Background()); err == nil {

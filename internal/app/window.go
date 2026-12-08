@@ -24,11 +24,11 @@ type windowState struct {
 
 func (app *app) windowState() windowState {
 	unseen := app.targets.count()
-	if app.repo == nil {
+	if app.repo.Get() == nil {
 		return windowState{title: "AgentDiff", unseen: unseen}
 	}
 	edited := app.hasFeedback("") && app.feedback() != app.handedOver.Get()
-	return windowState{title: app.repo.Name() + " — " + app.scopeLabel(), folder: app.repo.Root, edited: edited, unseen: unseen}
+	return windowState{title: app.repo.Get().Name() + " — " + app.scopeLabel(), folder: app.repo.Get().Root, edited: edited, unseen: unseen}
 }
 
 // syncWindow gives the main window the title, folder and edited mark of
@@ -118,7 +118,7 @@ func Run(repo string, icon []byte) error {
 			if repo != "" {
 				app.openRepo(repo)
 			}
-			if app.repo == nil {
+			if app.repo.Get() == nil {
 				app.showWelcome()
 			}
 		})

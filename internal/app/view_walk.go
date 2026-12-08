@@ -164,13 +164,14 @@ type snippet struct {
 // loadedSnippet is the snippet of a reference from the files read so
 // far. It reports false when its file is not read yet.
 func (app *app) loadedSnippet(ref review.Ref) (snippet, bool) {
-	if diff := app.diffs[ref.File]; diff != nil {
-		if diff.state == nil {
-			return snippet{loading: diff.loading, missing: diff.err}, true
+	if diff := app.loaded.Get().diffs[ref.File]; diff != nil {
+		body := diff.body.Get()
+		if body.state == nil {
+			return snippet{loading: body.loading, missing: body.err}, true
 		}
-		buf, code := diff.state.New, diff.newCode
+		buf, code := body.state.New, diff.newCode
 		if ref.Side == review.SideOld {
-			buf, code = diff.state.Old, diff.oldCode
+			buf, code = body.state.Old, diff.oldCode
 		}
 		lineCount := buf.LineCount()
 		if lineCount > 0 && buf.Line(lineCount-1) == "" {
@@ -179,14 +180,14 @@ func (app *app) loadedSnippet(ref review.Ref) (snippet, bool) {
 		snippet := cut(lineCount, buf.Line, ref)
 		snippet.code, snippet.inDiff = code, true
 		if snippet.missing == "" {
-			hunks := diff.state.Hunks()
+			hunks := body.state.Hunks()
 			for i := range snippet.lines {
 				snippet.changed[i] = inHunk(hunks, ref.Side, ref.Start-1+i)
 			}
 		}
 		return snippet, true
 	}
-	file := app.extra[ref.File]
+	file := app.loaded.Get().extra.Get()[ref.File]
 	if file == nil {
 		return snippet{}, false
 	}
@@ -244,12 +245,17 @@ func (app *app) readExtra(path string) {
 	if !app.needsExtra(path) {
 		return
 	}
-	app.extra[path] = &extraFile{loading: true}
-	app.loader.readFile(app.snap, path)
+	app.setExtra(path, &extraFile{loading: true})
+	app.loader.readFile(app.loaded.Get().snap, path)
 }
 
 func (app *app) needsExtra(path string) bool {
-	return app.diffs[path] == nil && app.extra[path] == nil && app.snap != nil
+	loaded := app.loaded.Get()
+	return loaded.diffs[path] == nil && loaded.extra.Get()[path] == nil && loaded.snap != nil
+}
+
+func (app *app) setExtra(path string, file *extraFile) {
+	app.loaded.Get().extra.Update(func(files *map[string]*extraFile) { (*files)[path] = file })
 }
 
 // newExtraFile is a file outside the changes, read as text, or failing
@@ -407,13 +413,13 @@ func codeSpans(runs []codeRun, colors *editor.Theme) []ui.Span {
 
 // openRef shows a reference in its file's diff, with its lines selected.
 func (app *app) openRef(ref review.Ref) {
-	diff := app.diffs[ref.File]
-	if diff == nil || diff.state == nil {
+	diff := app.loaded.Get().diffs[ref.File]
+	if diff == nil || diff.state() == nil {
 		return
 	}
 	app.goTo(page{kindFile, ref.File})
-	diff.state.SetSelectedLines(editor.DiffLineRange{Side: diffSide(ref.Side), Start: ref.Start - 1, End: ref.End - 1}, true)
-	app.reveal.Set(&reveal{file: ref.File, hunk: nearestHunk(diff.state.Hunks(), ref)})
+	diff.selectLines(selectedLines{editor.DiffLineRange{Side: diffSide(ref.Side), Start: ref.Start - 1, End: ref.End - 1}, true})
+	app.reveal.Set(&reveal{file: ref.File, hunk: nearestHunk(diff.state().Hunks(), ref)})
 }
 
 // nearestHunk is the hunk holding the reference's first line, or the

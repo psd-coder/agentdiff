@@ -218,7 +218,7 @@ func TestReadScopeReadsACommit(t *testing.T) {
 	if got := fileNamesOf(loaded.files); !slices.Equal(got, []string{"README.md", "cache/cache.go"}) {
 		t.Errorf("files %q", got)
 	}
-	if diff := loaded.diffs["README.md"]; diff == nil || !diff.loading {
+	if diff := loaded.diffs["README.md"]; diff == nil || !diff.body.Get().loading {
 		t.Errorf("diff of README.md %+v, want one that loads", diff)
 	}
 	if loaded.commit == nil || loaded.commit.Subject != "Initial commit" || loaded.diffstat == "" || !loaded.patchKnown || loaded.fp.Patch == "" || read.fpErr != nil {

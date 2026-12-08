@@ -160,6 +160,6 @@ func (app *app) markdown(text string) {
 		options *markdown.Options
 		files   []string
 	}
-	read := func() model { return model{app.md.Get(), slices.Sorted(maps.Keys(app.diffs))} }
+	read := func() model { return model{app.md.Get(), slices.Sorted(maps.Keys(app.loaded.Get().diffs))} }
 	part(app, read, func(now model) { markdown.View(text, now.options) })
 }

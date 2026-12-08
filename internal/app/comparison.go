@@ -30,11 +30,11 @@ type comparison struct {
 
 // headBranch is the branch under review: the picked one, or the one
 // checked out.
-func (comparison *comparison) headBranch() string { return cmp.Or(comparison.head, comparison.branch) }
+func (comparison comparison) headBranch() string { return cmp.Or(comparison.head, comparison.branch) }
 
 // commitBase is the base the commit list is relative to: on a feature
 // branch the commits not on the base yet, else the latest commits.
-func (comparison *comparison) commitBase() string {
+func (comparison comparison) commitBase() string {
 	head := comparison.headBranch()
 	if comparison.base == "" || head == "" || comparison.base == head || !comparison.baseSet && strings.HasSuffix(comparison.base, "/"+head) {
 		return ""
@@ -43,7 +43,7 @@ func (comparison *comparison) commitBase() string {
 }
 
 // listRange is the base and the head of the commit list.
-func (comparison *comparison) listRange() (string, string) {
+func (comparison comparison) listRange() (string, string) {
 	if comparison.rng != nil {
 		return comparison.rng.From, comparison.rng.To
 	}
@@ -52,7 +52,7 @@ func (comparison *comparison) listRange() (string, string) {
 
 // allScope is every change of the commit list at once: the custom range,
 // or the branch since its base.
-func (comparison *comparison) allScope() (gitx.Scope, bool) {
+func (comparison comparison) allScope() (gitx.Scope, bool) {
 	if comparison.rng != nil {
 		return *comparison.rng, true
 	}
@@ -61,12 +61,12 @@ func (comparison *comparison) allScope() (gitx.Scope, bool) {
 
 // uncommittedShown reports whether the sidebar lists the uncommitted
 // changes, which belong to the checked-out branch.
-func (comparison *comparison) uncommittedShown() bool {
+func (comparison comparison) uncommittedShown() bool {
 	return comparison.rng == nil && comparison.head == ""
 }
 
 // branchScope is the changes of the branch under review since its base.
-func (comparison *comparison) branchScope() (gitx.Scope, bool) {
+func (comparison comparison) branchScope() (gitx.Scope, bool) {
 	base := comparison.commitBase()
 	if base == "" {
 		return gitx.Scope{}, false
@@ -76,7 +76,7 @@ func (comparison *comparison) branchScope() (gitx.Scope, bool) {
 
 // branchScopeOf is the changes of a branch since base. The checked-out
 // branch is read from HEAD, any other one by its name.
-func (comparison *comparison) branchScopeOf(branch, base string) gitx.Scope {
+func (comparison comparison) branchScopeOf(branch, base string) gitx.Scope {
 	if branch == comparison.branch {
 		return gitx.Scope{Kind: gitx.ScopeBranch, Base: base, Branch: branch}
 	}
@@ -85,7 +85,7 @@ func (comparison *comparison) branchScopeOf(branch, base string) gitx.Scope {
 
 // label names what the commit list shows: the branch and its base, or the
 // custom range.
-func (comparison *comparison) label() (string, string) {
+func (comparison comparison) label() (string, string) {
 	if comparison.rng != nil {
 		return comparison.rng.Label(), ""
 	}
@@ -95,28 +95,18 @@ func (comparison *comparison) label() (string, string) {
 	return comparison.headBranch(), ""
 }
 
-// pick compares branch with the base and drops the custom range. It
-// returns all the changes of the branch, when there is a base to compare
-// with.
-func (comparison *comparison) pick(branch string) (gitx.Scope, bool) {
+// pick compares branch with the base and drops the custom range.
+func (comparison *comparison) pick(branch string) {
 	comparison.head, comparison.rng = branch, nil
 	if branch == comparison.branch {
 		comparison.head = ""
 	}
-	return comparison.allScope()
 }
 
 // compare compares branch with base, as picked in the Compare dialog.
-func (comparison *comparison) compare(branch, base string) (gitx.Scope, bool) {
+func (comparison *comparison) compare(branch, base string) {
 	comparison.base, comparison.baseSet = base, true
-	return comparison.pick(branch)
-}
-
-// setRange compares two revisions.
-func (comparison *comparison) setRange(from, to string) gitx.Scope {
-	scope := gitx.Scope{Kind: gitx.ScopeRange, From: from, To: to}
-	comparison.rng = &scope
-	return scope
+	comparison.pick(branch)
 }
 
 // checkedOut follows a newly checked-out branch. A branch scope cur keeps
@@ -151,7 +141,7 @@ type branchRow struct {
 
 // branchRows are the branches whose name holds query, ignoring case. root
 // is the worktree of the open repository.
-func (comparison *comparison) branchRows(query, root string) []branchRow {
+func (comparison comparison) branchRows(query, root string) []branchRow {
 	trees := map[string]string{}
 	for _, w := range comparison.worktrees {
 		if w.Path != root {

@@ -35,8 +35,8 @@ func (app *app) newPromptForm() promptForm {
 		}
 		form.texts = append(form.texts, ui.NewSignal(text))
 	}
-	if app.repo != nil {
-		repo, problems := readRepoPrompts(app.repo.Root)
+	if app.repo.Get() != nil {
+		repo, problems := readRepoPrompts(app.repo.Get().Root)
 		form.repo = repo
 		app.repoPrompts.Set(repo)
 		app.promptProblems.Set(problems)
@@ -153,19 +153,19 @@ func (app *app) blockView(form *promptForm, name review.PromptName, block review
 // the answer, or a value of the review on screen.
 func (app *app) blockText(name review.PromptName, block string) (string, bool) {
 	newRev := ""
-	if app.repo != nil {
-		newRev = app.scope.NewRev()
+	if app.repo.Get() != nil {
+		newRev = app.scope.Get().NewRev()
 	}
 	switch {
 	case block == "format":
 		return review.FormatText(name, newRev), true
-	case app.repo == nil:
+	case app.repo.Get() == nil:
 		return "", false
 	case block == "scope":
-		return app.scope.Describe(), true
-	case block == "diffstat" && app.diffstat != "":
-		return app.diffstat, true
-	case block == "files" && len(app.files) > 0:
+		return app.scope.Get().Describe(), true
+	case block == "diffstat" && app.loaded.Get().diffstat != "":
+		return app.loaded.Get().diffstat, true
+	case block == "files" && len(app.loaded.Get().files) > 0:
 		return review.FileList(app.fileNames()), true
 	}
 	return "", false

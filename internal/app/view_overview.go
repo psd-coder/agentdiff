@@ -26,9 +26,9 @@ func (app *app) staleBanner(version func() *review.Overview) {
 		if app.freshnessOf(ov) != overviewStale {
 			return stale{}
 		}
-		out := stale{text: staleText(ov.Drift(app.fp.Files))}
+		out := stale{text: staleText(ov.Drift(app.loaded.Get().fp.Files))}
 		if ov == app.rev.Overview {
-			out.moved = app.movedTo
+			out.moved = app.loaded.Get().movedTo.Get()
 		}
 		return out
 	}
@@ -122,7 +122,7 @@ type earlierItem struct{ id, title, meta string }
 // earlierItems are the archived reviews of the uncommitted changes, none
 // for another scope.
 func (app *app) earlierItems() []earlierItem {
-	if app.scope.Kind != gitx.ScopeUncommitted || app.loader.firstLoad() {
+	if app.scope.Get().Kind != gitx.ScopeUncommitted || app.loader.firstLoad() {
 		return nil
 	}
 	var items []earlierItem
@@ -195,7 +195,7 @@ func shortSHA(sha string) string { return sha[:min(len(sha), 7)] }
 // commitName names a commit by its short hash and, when the commit list
 // has it, its subject.
 func (app *app) commitName(sha string) string {
-	for _, cm := range app.commits.rows {
+	for _, cm := range app.commits.Get().rows {
 		if cm.SHA == sha {
 			return cm.Short + " (" + cm.Subject + ")"
 		}
@@ -237,7 +237,7 @@ func (app *app) overviewPage(key string) {
 					failureBox(err)
 				}
 			})
-			ui.Show(live(app, func() bool { return len(app.files) > 0 && !app.loader.firstLoad() }), func() {
+			ui.Show(live(app, func() bool { return len(app.loaded.Get().files) > 0 && !app.loader.firstLoad() }), func() {
 				app.groupCards()
 				ui.DynamicOn(live(app, func() string {
 					if ov := version(); ov != nil {
@@ -300,8 +300,8 @@ func (app *app) overviewBody(ov *review.Overview) overviewBody {
 	switch {
 	case app.loader.firstLoad():
 		return overviewBody{kind: overviewReading}
-	case len(app.files) == 0:
-		return overviewBody{kind: overviewNoChanges, name: strings.ToLower(app.scope.Label())}
+	case len(app.loaded.Get().files) == 0:
+		return overviewBody{kind: overviewNoChanges, name: strings.ToLower(app.scope.Get().Label())}
 	case ov == app.rev.Overview && app.runner.run(app.rev, store.TargetOverview) != nil:
 		return overviewBody{kind: overviewRunning}
 	case !ov.Done():
@@ -412,7 +412,7 @@ func (app *app) aheadBanner() {
 
 // commitMessage shows the subject and the body of the commit under review.
 func (app *app) commitMessage() {
-	part(app, func() *gitx.Commit { return app.commit }, func(cm *gitx.Commit) {
+	part(app, func() *gitx.Commit { return app.loaded.Get().commit }, func(cm *gitx.Commit) {
 		if cm == nil {
 			return
 		}
@@ -431,8 +431,8 @@ func (app *app) commitMessage() {
 type changeTotals struct{ files, additions, deletions, viewed int }
 
 func (app *app) changeTotals() changeTotals {
-	totals := changeTotals{files: len(app.files)}
-	for _, f := range app.files {
+	totals := changeTotals{files: len(app.loaded.Get().files)}
+	for _, f := range app.loaded.Get().files {
 		totals.additions += f.Additions
 		totals.deletions += f.Deletions
 		if app.rev.Viewed[f.Path] {

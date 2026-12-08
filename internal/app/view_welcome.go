@@ -22,7 +22,7 @@ func (app *app) showWelcome() {
 		return
 	}
 	app.win.Update(func() {
-		if app.repo != nil {
+		if app.repo.Get() != nil {
 			return
 		}
 		app.win.Hide()
@@ -51,7 +51,7 @@ func (app *app) showWelcome() {
 				}
 				// Without a repository, only the hidden main window is
 				// left, and the app has nothing to show.
-				if app.repo == nil {
+				if app.repo.Get() == nil {
 					mygo.App.Quit()
 				}
 			})
@@ -65,7 +65,7 @@ func (app *app) hideWelcome() {
 		return
 	}
 	app.win.Update(func() {
-		if app.repo == nil {
+		if app.repo.Get() == nil {
 			return
 		}
 		app.win.Show()

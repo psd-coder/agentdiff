@@ -83,12 +83,12 @@ func (textBatch *textBatch) take(now time.Time) string {
 }
 
 func (app *app) generateOverview() {
-	if app.rev == nil || len(app.files) == 0 {
+	if app.rev == nil || len(app.loaded.Get().files) == 0 {
 		return
 	}
 	rev := app.rev
 	cfg := app.cfg.Get().Agent().Auto()
-	changes := review.ChangeSet{Diffstat: app.diffstatOf(rev), Files: app.fileNames(), PatchID: app.fp.Patch, FileIDs: app.fp.Files}
+	changes := review.ChangeSet{Diffstat: app.diffstatOf(rev), Files: app.fileNames(), PatchID: app.loaded.Get().fp.Patch, FileIDs: app.loaded.Get().fp.Files}
 	prompts := app.prompts(rev.Repo)
 	ex := review.OverviewExchange(rev, changes, cfg, prompts, app.promptSource(review.PromptOverview))
 	app.runner.start(ex, "Overview", "", func(answered bool) {
@@ -234,7 +234,7 @@ func (app *app) diffstatOf(rev *review.Review) string {
 	if rev != app.rev {
 		return ""
 	}
-	return app.diffstat
+	return app.loaded.Get().diffstat
 }
 
 // deleteWalk deletes a walk and the walks under it. When the page on

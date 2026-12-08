@@ -30,7 +30,7 @@ const (
 func (app *app) view() {
 	ctx := ui.Current()
 	ctx.Root().Style(style.When(func() bool { return ctx.Vibrancy().Get() }, style.Background(style.Transparent)))
-	ui.Show(live(app, func() bool { return app.repo != nil }), func() {
+	ui.Show(live(app, func() bool { return app.repo.Get() != nil }), func() {
 		app.keys()
 		ui.Split(app.sidebarW, app.sidebar, func() {
 			ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(style.Palette.Background)).Children(func() {
@@ -180,7 +180,7 @@ func sidebarHeading(title string, end func()) {
 // lists, so they are not rows: the pointer and the keys pass them by.
 func (app *app) scopeList() {
 	ctx := ui.Current()
-	ui.Show(live(app, app.cmpr.uncommittedShown), func() {
+	ui.Show(func() bool { return app.cmpr.Get().uncommittedShown() }, func() {
 		ui.Column().Style(style.Gap(space(0.5)), style.Padding(space(2.5), space(2.5), 0, space(2.5)), style.NoShrink(true)).Children(func() {
 			sidebarHeading("Changes", nil)
 			app.uncommittedRow()
@@ -194,7 +194,7 @@ func (app *app) scopeList() {
 // scope shows in the accent color while the list has the focus, and in
 // gray without it.
 func (app *app) changesList(rows func() []changeRow) *ui.ListElement[changeRow, string] {
-	chosen := bound(app, func() string { return app.chosen.Key() })
+	chosen := bound(app, func() string { return app.chosen.Get().Key() })
 	focused := ui.NewSignal(false)
 	list := ui.List(live(app, rows), func(row changeRow) string { return row.key }, func(row changeRow, lr ui.ListRow) {
 		app.changeItem(row, lr, func() bool { return focused.Get() && lr.Selected() })
@@ -205,7 +205,7 @@ func (app *app) changesList(rows func() []changeRow) *ui.ListElement[changeRow, 
 	list.OnChange(app.do(func() {
 		all := rows()
 		index := slices.IndexFunc(all, func(row changeRow) bool { return row.key == chosen.Peek() })
-		if index >= 0 && chosen.Peek() != app.chosen.Key() {
+		if index >= 0 && chosen.Peek() != app.chosen.Get().Key() {
 			app.setScope(all[index].scope)
 		}
 	}))
@@ -242,13 +242,13 @@ func (app *app) uncommittedRow() {
 // commits as the list scrolls near the last one read.
 func (app *app) commitList() {
 	list := app.changesList(app.changeRows).NearEnd(commitsAhead).MoveAnimation(ui.Snappy).EndReached(func(last int) {
-		if last -= len(app.changesAbove()); app.commits.more(last) {
+		if last -= len(app.changesAbove()); app.commits.Get().more(last) {
 			app.readCommitPage(last)
 			app.changed()
 		}
 	}).Style(style.Grow(1), style.Shrink(1), style.MinHeight(0), style.Width(style.Fill), style.Padding(space(0.5), space(2.5), space(2.5), space(2.5)), style.Gap(space(0.5)))
 	list.Label("Commits").FocusRing(false).FocusBind(app.focus, "commits")
-	ui.Watch(live(app, func() string { return app.commits.key }), func(_, _ string) { list.ScrollTo(0, style.Start) })
+	ui.Watch(live(app, func() string { return app.commits.Get().key }), func(_, _ string) { list.ScrollTo(0, style.Start) })
 }
 
 // changeItem makes the content of a row that opens a scope, in the look of
@@ -289,7 +289,7 @@ func (app *app) noteItem(row changeRow) {
 	ui.Column().Style(style.Gap(space(1)), style.Shrink(1)).Children(func() {
 		errorText(row.text)
 		if row.retry {
-			textLink("Try again", style.FontSize(fontSmall)).Style(style.AlignSelf(style.Start)).OnClick(app.do(func() { app.readCommitPage(app.commits.failedAt) }))
+			textLink("Try again", style.FontSize(fontSmall)).Style(style.AlignSelf(style.Start)).OnClick(app.do(func() { app.readCommitPage(app.commits.Get().failedAt) }))
 		}
 	})
 }
@@ -303,7 +303,7 @@ func (app *app) scopeMark(scope gitx.Scope) {
 		unseen   bool
 	}
 	read := func() marks {
-		rev := app.reviews.Kept(app.repo.Root, scope)
+		rev := app.reviews.Kept(app.repo.Get().Root, scope)
 		if rev == nil {
 			return marks{}
 		}
@@ -379,7 +379,7 @@ type changeRow struct {
 // commits, the commits, and the note under them.
 func (app *app) changeRows() []changeRow {
 	rows := app.changesAbove()
-	for _, cm := range app.commits.rows {
+	for _, cm := range app.commits.Get().rows {
 		scope := gitx.Scope{Kind: gitx.ScopeCommit, Commit: cm.SHA}
 		rows = append(rows, changeRow{
 			kind: commitRow, key: scope.Key(), text: cm.Subject, icon: commitIcon, scope: scope, age: age(cm.Time),
@@ -391,8 +391,8 @@ func (app *app) changeRows() []changeRow {
 
 // changesAbove are the rows of the list of changes above the commits.
 func (app *app) changesAbove() []changeRow {
-	if scope, ok := app.cmpr.allScope(); ok && len(app.commits.rows) > 0 {
-		return []changeRow{{kind: scopeRow, key: scope.Key(), text: "All changes", icon: layersIcon, scope: scope, tooltip: scope.Label(), badge: fmt.Sprint(app.commits.total)}}
+	if scope, ok := app.cmpr.Get().allScope(); ok && len(app.commits.Get().rows) > 0 {
+		return []changeRow{{kind: scopeRow, key: scope.Key(), text: "All changes", icon: layersIcon, scope: scope, tooltip: scope.Label(), badge: fmt.Sprint(app.commits.Get().total)}}
 	}
 	return nil
 }
@@ -400,11 +400,11 @@ func (app *app) changesAbove() []changeRow {
 // commitsNote is the row under the commits, if any.
 func (app *app) commitsNote() []changeRow {
 	switch {
-	case app.commits.err != "" && len(app.commits.rows) > 0:
-		return []changeRow{{kind: noteRow, key: "note", text: "Could not list more commits: " + app.commits.err, failed: true, retry: true}}
-	case app.commits.err != "":
-		return []changeRow{{kind: noteRow, key: "note", text: "Could not list the commits: " + app.commits.err, failed: true}}
-	case len(app.commits.rows) == 0:
+	case app.commits.Get().err != "" && len(app.commits.Get().rows) > 0:
+		return []changeRow{{kind: noteRow, key: "note", text: "Could not list more commits: " + app.commits.Get().err, failed: true, retry: true}}
+	case app.commits.Get().err != "":
+		return []changeRow{{kind: noteRow, key: "note", text: "Could not list the commits: " + app.commits.Get().err, failed: true}}
+	case len(app.commits.Get().rows) == 0:
 		return []changeRow{{kind: noteRow, key: "note", text: "No commits"}}
 	}
 	return nil
@@ -413,12 +413,12 @@ func (app *app) commitsNote() []changeRow {
 // commitsTitle names the commit list.
 func (app *app) commitsTitle() string {
 	switch {
-	case app.cmpr.rng != nil:
-		return "Commits in " + app.cmpr.rng.Label()
-	case app.cmpr.commitBase() != "":
-		return "Commits on " + app.cmpr.headBranch()
+	case app.cmpr.Get().rng != nil:
+		return "Commits in " + app.cmpr.Get().rng.Label()
+	case app.cmpr.Get().commitBase() != "":
+		return "Commits on " + app.cmpr.Get().headBranch()
 	}
-	return "Recent commits on " + app.cmpr.headBranch()
+	return "Recent commits on " + app.cmpr.Get().headBranch()
 }
 
 // scopeHeader names the changes under review, above their review.
@@ -581,7 +581,7 @@ func (app *app) fileItems(group string) []fileItem {
 
 func (app *app) fileItem(file string, threads map[string]int) fileItem {
 	item := fileItem{path: file, threads: threads[file], viewed: app.rev.Viewed[file]}
-	if diff := app.diffs[file]; diff != nil {
+	if diff := app.loaded.Get().diffs[file]; diff != nil {
 		item.additions, item.deletions = diff.change.Additions, diff.change.Deletions
 	}
 	return item
@@ -619,7 +619,7 @@ func (app *app) fileNav() {
 			ui.Show(func() bool { return !app.groupsFolded.Has(g.id) }, files)
 		})
 		ui.Show(live(app, func() bool {
-			return len(app.files) > 0 && !slices.ContainsFunc(app.files, func(f gitx.FileChange) bool { return app.listed(f.Path) })
+			return len(app.loaded.Get().files) > 0 && !slices.ContainsFunc(app.loaded.Get().files, func(f gitx.FileChange) bool { return app.listed(f.Path) })
 		}), func() { caption("All files are viewed.").Style(style.Padding(space(1), space(3))) })
 		ui.Show(live(app, app.loader.firstLoad), func() { activityLine("Reading changes…").Style(style.Padding(space(2), space(3))) })
 	}).Style(style.Grow(1), style.Shrink(1), style.MinHeight(0)).Label("Files").FocusBind(app.focus, "files").OnKey(app.foldKey)
@@ -665,7 +665,7 @@ func (app *app) fileMenu(menu *ui.Menu, file string) {
 	app.cmdMenu(menu, file, "comment-file", "mark-viewed", "mark-not-viewed")
 	menu.Separator()
 	app.menuItem(menu, "Copy Path", func() { ui.Current().WriteClipboard(file) })
-	abs := filepath.Join(app.repo.Root, file)
+	abs := filepath.Join(app.repo.Get().Root, file)
 	// A deleted file is not on disk to show.
 	if _, err := os.Stat(abs); err == nil {
 		app.menuItem(menu, "Show in "+app.platform.fileManager, func() { mygo.Shell.ShowItemInFolder(abs) })
@@ -718,7 +718,7 @@ type mainKey struct {
 
 func (app *app) main() {
 	ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
-		ui.DynamicOn(live(app, func() mainKey { return mainKey{app.rev, app.page(), app.loadErr} }), func(key mainKey) {
+		ui.DynamicOn(live(app, func() mainKey { return mainKey{app.rev, app.page(), app.loaded.Get().loadErr} }), func(key mainKey) {
 			if key.loadErr != "" {
 				errorState("Could not read the changes", key.loadErr)
 				return
