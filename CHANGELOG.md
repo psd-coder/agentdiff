@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.7.0 - 2026-12-08
 
 ### Added
 
@@ -15,7 +15,7 @@
 - The command palette also finds commands by letters that are not next to each other, as "hvf" for Hide Viewed Files.
 - A path that is too long loses its start, so the file name stays visible.
 - In a confirmation, macOS and Linux mark the button that deletes something as destructive.
-- The macOS app is larger, 19.0 MB on Apple silicon.
+- The macOS app is larger, 19.5 MB on Apple silicon.
 
 ## 0.6.0 - 2026-11-04
 

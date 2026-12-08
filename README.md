@@ -115,7 +115,7 @@ When the agent CLI lives in a dev container, set Command in Settings > Agent to 
 - **Read-only agents**: Codex runs in its `read-only` sandbox. Claude runs in `dontAsk` mode with an allow list of read commands (`git diff`, `git show`, `grep`, `cat` and a few more), so any other Bash call is refused. OpenCode gets the same allow list, and it refuses a command with a `>` redirect or `--output`. On macOS, OpenCode also runs in a sandbox that refuses every write in the repository. Windows and Linux have no such sandbox, so there only the permission rules keep OpenCode read-only, and a shell redirect at the end of a pipeline gets past them. By default a run also leaves out your own agent setup, so your hooks do not run during a review.
 - **Settings**: agent, model, effort, a model and effort for automatic runs, the command that runs the CLI, also in a container, extra CLI arguments, prompts.
 - **Your own shortcuts**: any command can get a shortcut in Settings, also the ones outside the menu bar, as Mark File as Viewed.
-- **Native UI**: built with [MyGo](https://mygo.egoist.dev) in Go, drawn with Metal on macOS, Direct3D 11 on Windows and Vulkan on Linux, no webview. A Linux machine without a GPU draws it on the CPU. The macOS app bundle for Apple silicon is 19.0 MB.
+- **Native UI**: built with [MyGo](https://mygo.egoist.dev) in Go, drawn with Metal on macOS, Direct3D 11 on Windows and Vulkan on Linux, no webview. A Linux machine without a GPU draws it on the CPU. The macOS app bundle for Apple silicon is 19.5 MB.
 
 ## Building from source
 
