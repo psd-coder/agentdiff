@@ -55,7 +55,7 @@ func (app *app) notifyEnd(key runKey, ahead bool) {
 	notification.OnClick(func() {
 		app.update(func() {
 			app.win.Focus()
-			if key.rev == app.rev {
+			if key.rev == app.rev.Get() {
 				app.openTarget(key.target)
 			}
 		})
@@ -71,11 +71,11 @@ func (app *app) notifyEnd(key runKey, ahead bool) {
 // openTarget shows the target of the open review: the overview, a walk on
 // its page, or a question or a thread in the side panel.
 func (app *app) openTarget(target string) {
-	switch kind, _ := app.rev.Resolve(target); kind {
+	switch kind, _ := app.rev.Get().Resolve(target); kind {
 	case review.KindOverview:
 		app.openPage(overview)
 	case review.KindWalk:
-		if app.rev.Walk(target).Question != "" {
+		if app.rev.Get().Walk(target).Question != "" {
 			app.openQuestion(target)
 			return
 		}

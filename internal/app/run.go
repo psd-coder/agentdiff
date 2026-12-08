@@ -83,16 +83,16 @@ func (textBatch *textBatch) take(now time.Time) string {
 }
 
 func (app *app) generateOverview() {
-	if app.rev == nil || len(app.loaded.Get().files) == 0 {
+	if app.rev.Get() == nil || len(app.loaded.Get().files) == 0 {
 		return
 	}
-	rev := app.rev
+	rev := app.rev.Get()
 	cfg := app.cfg.Get().Agent().Auto()
 	changes := review.ChangeSet{Diffstat: app.diffstatOf(rev), Files: app.fileNames(), PatchID: app.loaded.Get().fp.Patch, FileIDs: app.loaded.Get().fp.Files}
 	prompts := app.prompts(rev.Repo)
 	ex := review.OverviewExchange(rev, changes, cfg, prompts, app.promptSource(review.PromptOverview))
 	app.runner.start(ex, "Overview", "", func(answered bool) {
-		if rev == app.rev {
+		if rev == app.rev.Get() {
 			app.leaveGone()
 		}
 		if answered {
@@ -122,9 +122,9 @@ func (app *app) regenerate(parent string) {
 		app.generateOverview()
 		return
 	}
-	shown, repo, scope := app.rev, app.rev.Repo, app.rev.Scope
+	shown, repo, scope := app.rev.Get(), app.rev.Get().Repo, app.rev.Get().Scope
 	run := func() {
-		rev := app.rev
+		rev := app.rev.Get()
 		if rev == nil || rev.Repo != repo || rev.Scope != scope {
 			return
 		}
@@ -143,7 +143,7 @@ func (app *app) regenerate(parent string) {
 		app.closeGoneQuestion()
 		app.leaveGone()
 	}
-	if !app.rev.HasStepWalks(parent) {
+	if !app.rev.Get().HasStepWalks(parent) {
 		run()
 		return
 	}
@@ -153,9 +153,9 @@ func (app *app) regenerate(parent string) {
 // deeper starts a walkthrough one level below parent, into one of its
 // steps.
 func (app *app) deeper(parent, stepID string) {
-	walk := app.rev.AddWalk(parent, stepID, "")
+	walk := app.rev.Get().AddWalk(parent, stepID, "")
 	app.goTo(page{kindWalk, walk.ID})
-	app.runWalk(app.rev, walk)
+	app.runWalk(app.rev.Get(), walk)
 }
 
 // askQuestion starts a question's conversation about a step of parent, or about
@@ -165,9 +165,9 @@ func (app *app) askQuestion(parent, stepID, question string) {
 	if question == "" {
 		return
 	}
-	walk := app.rev.AddWalk(parent, stepID, question)
+	walk := app.rev.Get().AddWalk(parent, stepID, question)
 	app.openQuestion(walk.ID)
-	app.runWalk(app.rev, walk)
+	app.runWalk(app.rev.Get(), walk)
 }
 
 // deeperAhead queues a deeper walkthrough of every step of the overview,
@@ -231,7 +231,7 @@ func (app *app) askMore(rev *review.Review, walk *review.Walk, question string) 
 // diffstatOf is the diffstat of rev's changes. The app only reads it for
 // the review on screen, so it is empty for any other review.
 func (app *app) diffstatOf(rev *review.Review) string {
-	if rev != app.rev {
+	if rev != app.rev.Get() {
 		return ""
 	}
 	return app.loaded.Get().diffstat
@@ -240,22 +240,22 @@ func (app *app) diffstatOf(rev *review.Review) string {
 // deleteWalk deletes a walk and the walks under it. When the page on
 // screen goes with them, it goes to the walk's parent.
 func (app *app) deleteWalk(walk *review.Walk) {
-	walks := slices.Clone(app.rev.Walks)
-	app.rev.DeleteWalk(walk.ID)
+	walks := slices.Clone(app.rev.Get().Walks)
+	app.rev.Get().DeleteWalk(walk.ID)
 	var gone []string
 	for _, x := range walks {
-		if app.rev.Walk(x.ID) == nil {
+		if app.rev.Get().Walk(x.ID) == nil {
 			gone = append(gone, x.ID)
 		}
 	}
-	app.runner.stop(app.rev, gone...)
+	app.runner.stop(app.rev.Get(), gone...)
 	app.closeGoneQuestion()
 	switch {
 	case !app.pageGone(app.page()):
-	case app.rev.Walk(walk.Parent) != nil:
+	case app.rev.Get().Walk(walk.Parent) != nil:
 		app.replacePage(page{kindWalk, walk.Parent})
 	default:
-		app.replacePage(app.versionPage(app.rev.OverviewOf(walk.Parent)))
+		app.replacePage(app.versionPage(app.rev.Get().OverviewOf(walk.Parent)))
 	}
 	app.leaveGone()
 	app.saveReview()
@@ -292,7 +292,7 @@ func (app *app) release(rev *review.Review) {
 }
 
 // state is the state of target of the review on screen.
-func (app *app) state(target string) targetState { return app.targets.state(app.rev, target) }
+func (app *app) state(target string) targetState { return app.targets.state(app.rev.Get(), target) }
 
 // busy reports whether a run writes into the review on screen for
 // target, or waits in the queue to.

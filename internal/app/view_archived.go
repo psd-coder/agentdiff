@@ -13,7 +13,7 @@ import (
 // archivedPage shows an archived review as it was written, read-only:
 // its walkthroughs with the code they saved, its questions and comments.
 func (app *app) archivedPage(id string) {
-	earlier := app.reviews.Find(id)
+	earlier := app.reviews.Peek().Find(id)
 	if earlier == nil {
 		emptyState("Earlier review not found", "It was restored, moved or deleted.")
 		return
@@ -46,7 +46,7 @@ func (app *app) archivedPage(id string) {
 
 // earlierStatus says where the changes of an archived review are now.
 func (app *app) earlierStatus(id string) string {
-	earlier := app.reviews.Find(id)
+	earlier := app.reviews.Get().Find(id)
 	if earlier == nil {
 		return ""
 	}
@@ -57,7 +57,7 @@ func (app *app) earlierStatus(id string) string {
 	case earlier.Probably != "":
 		text = "Its files were probably committed in " + app.commitName(earlier.Probably) + ", which changes all of them. The commit has other changes too, so the review does not move there by itself."
 	}
-	if !app.rev.Empty() {
+	if !app.rev.Get().Empty() {
 		text += " Restore works while the uncommitted changes have no review of their own."
 	}
 	return text

@@ -20,7 +20,7 @@ func (app *app) exportOptions() review.ExportOptions {
 }
 
 func (app *app) feedback() string {
-	return review.Export(app.rev, app.scope.Get().Describe(), app.exportOptions())
+	return review.Export(app.rev.Get(), app.scope.Get().Describe(), app.exportOptions())
 }
 
 func agentPrompt(path string) string {
@@ -29,7 +29,7 @@ func agentPrompt(path string) string {
 
 func (app *app) feedbackPage() {
 	intro := func() string {
-		count := len(review.ExportedThreads(app.rev, app.exportOptions()))
+		count := len(review.ExportedThreads(app.rev.Get(), app.exportOptions()))
 		return fmt.Sprintf("%d threads go into the feedback. Exclude a thread in its panel. Give the text to your coding agent: paste it, or save it to a file and paste the prompt that points to it.", count)
 	}
 	ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
@@ -59,7 +59,7 @@ func (app *app) feedbackPage() {
 // in the repository can read it, and it never shows up as a change.
 func (app *app) saveFeedback() {
 	ctx := ui.Current()
-	text, repo, rev := app.feedback(), app.repo.Get(), app.rev
+	text, repo, rev := app.feedback(), app.repo.Get(), app.rev.Get()
 	go func() {
 		def := filepath.Join(repo.Root, feedbackFile)
 		if dir, err := repo.GitDir(context.Background()); err == nil {
@@ -74,7 +74,7 @@ func (app *app) saveFeedback() {
 			return
 		}
 		app.update(func() {
-			if app.rev == rev {
+			if app.rev.Get() == rev {
 				app.savedPath.Set(path)
 				app.handedOver.Set(text)
 			}

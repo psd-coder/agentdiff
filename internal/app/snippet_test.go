@@ -97,7 +97,7 @@ func TestCodeRuns(t *testing.T) {
 
 func TestSnippetCopiesItsCodeWithoutLineNumbers(t *testing.T) {
 	app := newTestApp(t)
-	app.rev.Overview = &review.Overview{ID: "ov", Agent: agent.Claude, Generated: time.Now(), Walk: &review.Walkthrough{Summary: "s", Steps: []review.Step{
+	app.rev.Get().Overview = &review.Overview{ID: "ov", Agent: agent.Claude, Generated: time.Now(), Walk: &review.Walkthrough{Summary: "s", Steps: []review.Step{
 		{ID: "s1", Title: "Lower-case keys", Text: "t", Refs: []review.Ref{{File: "cache/cache.go", Side: review.SideNew, Start: 5, End: 7}}},
 	}}}
 	tt := ui.NewTester(app.view, 1300, 800)
@@ -119,7 +119,7 @@ func TestSnippetCopiesItsCodeWithoutLineNumbers(t *testing.T) {
 
 func TestSnippetLineKeepsTheDiscussMenuOfItsStep(t *testing.T) {
 	app := newTestApp(t)
-	app.rev.Overview = &review.Overview{ID: "ov", Agent: agent.Claude, Generated: time.Now(), Walk: &review.Walkthrough{Summary: "s", Steps: []review.Step{
+	app.rev.Get().Overview = &review.Overview{ID: "ov", Agent: agent.Claude, Generated: time.Now(), Walk: &review.Walkthrough{Summary: "s", Steps: []review.Step{
 		{ID: "s1", Title: "Lower-case keys", Text: "t", Refs: []review.Ref{{File: "cache/cache.go", Side: review.SideNew, Start: 5, End: 7}}},
 	}}}
 	tt := ui.NewTester(app.view, 1300, 800)
@@ -134,7 +134,7 @@ func TestSnippetLineKeepsTheDiscussMenuOfItsStep(t *testing.T) {
 		t.Fatalf("%v; menu %q", err, tt.Menu())
 	}
 	tt.Frame()
-	th := app.rev.Thread(app.threadID())
+	th := app.rev.Get().Thread(app.threadID())
 	if th == nil || th.Anchor.Kind != review.AnchorSection || th.Anchor.Section != "Lower-case keys" {
 		t.Errorf("thread = %+v", th)
 	}

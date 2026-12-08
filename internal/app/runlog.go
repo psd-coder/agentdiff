@@ -219,7 +219,7 @@ func (app *app) createRunFile(rec *runRecorder, rev *review.Review, repo string,
 		if err != nil {
 			app.editLogs(func() { rec.run.err = err.Error() })
 		}
-		if writer != nil && app.reviews.Obsolete(rev) {
+		if writer != nil && app.reviews.Get().Obsolete(rev) {
 			app.async(func() {
 				rec.file.close()
 				if err := app.store.RemoveRun(repo, scope, info.ID); err != nil && !store.IsNotExist(err) {
@@ -234,7 +234,7 @@ func (app *app) createRunFile(rec *runRecorder, rev *review.Review, repo string,
 // was replaced.
 func (app *app) endRun(rec *runRecorder, rev *review.Review) {
 	run := rec.run
-	usage, keep := run.info.Usage, !app.reviews.Obsolete(rev)
+	usage, keep := run.info.Usage, !app.reviews.Get().Obsolete(rev)
 	app.editLogs(func() {
 		run.running = false
 		if usage != nil && keep {

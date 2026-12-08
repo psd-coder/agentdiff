@@ -68,10 +68,10 @@ type threadEntry struct {
 }
 
 func (app *app) threadEntries(id string) []threadEntry {
-	th := app.rev.Thread(id)
+	th := app.rev.Get().Thread(id)
 	var entries []threadEntry
 	pending := func(at int) {
-		if run := app.runner.run(app.rev, id); run != nil && run.ex.Reply() == at {
+		if run := app.runner.run(app.rev.Get(), id); run != nil && run.ex.Reply() == at {
 			entries = append(entries, threadEntry{key: pendingEntry, who: th.Agent.Name(), at: run.started})
 		}
 	}
@@ -110,7 +110,7 @@ func (app *app) threadEntry(id string, entry threadEntry) {
 // activityOf is what the run of the target does now.
 func (app *app) activityOf(target string) func() string {
 	return live(app, func() string {
-		if run := app.runner.run(app.rev, target); run != nil {
+		if run := app.runner.run(app.rev.Get(), target); run != nil {
 			return run.activity.Get()
 		}
 		return ""
@@ -120,7 +120,7 @@ func (app *app) activityOf(target string) func() string {
 // streamedText shows the text the run of the target wrote so far.
 func (app *app) streamedText(target string) {
 	text := live(app, func() string {
-		if run := app.runner.run(app.rev, target); run != nil {
+		if run := app.runner.run(app.rev.Get(), target); run != nil {
 			return run.text.Get()
 		}
 		return ""
@@ -135,7 +135,7 @@ func (app *app) closeThread() {
 
 func (app *app) threadComposer(id string) {
 	placeholder := live(app, func() string {
-		if th := app.rev.Thread(id); th != nil && len(th.Messages) > 0 {
+		if th := app.rev.Get().Thread(id); th != nil && len(th.Messages) > 0 {
 			return "Reply"
 		}
 		return "Comment, or question for the agent"
@@ -144,14 +144,14 @@ func (app *app) threadComposer(id string) {
 		if app.busy(id) {
 			return false
 		}
-		app.ask(app.rev, app.rev.Thread(id), text)
+		app.ask(app.rev.Get(), app.rev.Get().Thread(id), text)
 		return true
 	}
 	app.composer(id, placeholder, send, func(draft *ui.Signal[string], submit func()) {
 		empty := func() bool { return strings.TrimSpace(draft.Get()) == "" }
 		app.cmdButton("stop-thread", id, "Stop")
 		ui.Button("Comment").Disabled(empty).Tooltip("Add to the feedback without asking the agent").OnClick(app.do(func() {
-			app.comment(app.rev.Thread(id), draft.Peek())
+			app.comment(app.rev.Get().Thread(id), draft.Peek())
 			draft.Set("")
 		}))
 		ui.PrimaryButton("Ask agent").Disabled(live(app, func() bool { return empty() || app.busy(id) })).
@@ -167,7 +167,7 @@ func (app *app) threadsPage() {
 			pageTitle("Comments").Style(style.Margin(space(4), 0, 0, 0))
 			written := func(th *review.Thread) bool { return len(th.Messages) > 0 }
 			app.threadRows(written)
-			ui.Show(live(app, func() bool { return !slices.ContainsFunc(app.rev.Threads, written) }), func() {
+			ui.Show(live(app, func() bool { return !slices.ContainsFunc(app.rev.Get().Threads, written) }), func() {
 				ui.Text("No comments yet. Click + next to a line in a diff, select line numbers, or use Discuss on the overview.").Style(style.TextColor(style.Palette.TextMuted))
 			})
 		})
@@ -183,7 +183,7 @@ type threadItem struct {
 func (app *app) threadRows(keep func(*review.Thread) bool) {
 	items := live(app, func() []threadItem {
 		var items []threadItem
-		for _, th := range app.rev.Threads {
+		for _, th := range app.rev.Get().Threads {
 			if keep(th) {
 				items = append(items, threadItem{th.ID, th.Anchor.Label(), excerpt(firstMessage(th), 300), app.threadMeta(th), th.Anchor.File})
 			}

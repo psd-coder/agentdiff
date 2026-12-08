@@ -17,8 +17,8 @@ import (
 func TestViewsFollowTheirSignals(t *testing.T) {
 	app := newTestApp(t)
 	step := review.Step{ID: "s1", Title: "Keys", Text: "See `cache.go:6`.", Refs: []review.Ref{{File: "cache/cache.go", Side: review.SideNew, Start: 5, End: 7}}}
-	app.rev.Overview = &review.Overview{ID: "ov", Agent: agent.Claude, Generated: time.Now(), Walk: &review.Walkthrough{Summary: "s", Steps: []review.Step{step}}}
-	thread := app.rev.AddThread(review.Anchor{Kind: review.AnchorFile, File: "cache/cache.go"})
+	app.rev.Get().Overview = &review.Overview{ID: "ov", Agent: agent.Claude, Generated: time.Now(), Walk: &review.Walkthrough{Summary: "s", Steps: []review.Step{step}}}
+	thread := app.rev.Get().AddThread(review.Anchor{Kind: review.AnchorFile, File: "cache/cache.go"})
 	app.comment(thread, "Why?")
 	tt := ui.NewTester(app.view, 1300, 800)
 	for _, to := range []page{overview, {kind: kindAll}, {kindFile, "cache/cache.go"}, {kind: kindThreads}, {kind: kindFeedback}} {

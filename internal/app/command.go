@@ -51,10 +51,10 @@ func (app *app) commands() []*command {
 			app.newThread(review.Anchor{Kind: review.AnchorFile, File: f})
 		}},
 		{id: "mark-viewed", title: "Mark File as Viewed", target: app.targetFile,
-			can: func(f string) bool { return !app.rev.Viewed[f] },
+			can: func(f string) bool { return !app.rev.Get().Viewed[f] },
 			run: func(f string) { app.setViewed([]string{f}, true) }},
 		{id: "mark-not-viewed", title: "Mark File as Not Viewed", target: app.targetFile,
-			can: func(f string) bool { return app.rev.Viewed[f] },
+			can: func(f string) bool { return app.rev.Get().Viewed[f] },
 			run: func(f string) { app.setViewed([]string{f}, false) }},
 		{id: "mark-group-viewed", title: "Mark All Files of the Group as Viewed", target: app.targetGroup,
 			can: func(g string) bool { return !app.groupViewed(g) },
@@ -71,22 +71,22 @@ func (app *app) commands() []*command {
 
 		{id: "close-thread", title: "Close Thread", tip: "Escape", target: app.targetThread, run: func(string) { app.closeThread() }},
 		{id: "resolve-thread", title: "Resolve Thread", target: app.targetThread,
-			can: func(id string) bool { return !app.rev.Thread(id).Resolved },
+			can: func(id string) bool { return !app.rev.Get().Thread(id).Resolved },
 			run: func(id string) { app.setResolved(id, true) }},
 		{id: "reopen-thread", title: "Reopen Thread", target: app.targetThread,
-			can: func(id string) bool { return app.rev.Thread(id).Resolved },
+			can: func(id string) bool { return app.rev.Get().Thread(id).Resolved },
 			run: func(id string) { app.setResolved(id, false) }},
 		{id: "include-thread", title: "Include Thread in Feedback", target: app.targetThread,
-			can: func(id string) bool { return app.rev.Thread(id).Excluded },
+			can: func(id string) bool { return app.rev.Get().Thread(id).Excluded },
 			run: func(id string) { app.setExcluded(id, false) }},
 		{id: "exclude-thread", title: "Leave Thread out of Feedback", target: app.targetThread,
-			can: func(id string) bool { return !app.rev.Thread(id).Excluded },
+			can: func(id string) bool { return !app.rev.Get().Thread(id).Excluded },
 			run: func(id string) { app.setExcluded(id, true) }},
 		{id: "stop-thread", title: "Stop the Agent in the Thread", target: app.targetThread,
 			can: app.busy,
-			run: func(id string) { app.runner.stop(app.rev, id) }},
+			run: func(id string) { app.runner.stop(app.rev.Get(), id) }},
 		{id: "thread-log", title: "Show Log of the Thread", tip: "What the agent did in this thread", target: app.targetThread,
-			can: func(id string) bool { return app.rev.Thread(id).Agent != "" },
+			can: func(id string) bool { return app.rev.Get().Thread(id).Agent != "" },
 			run: func(id string) { app.showLog(id) }},
 		{id: "delete-thread", title: "Delete Thread", target: app.targetThread, run: func(id string) { app.deleteThread(id) }},
 
@@ -97,22 +97,22 @@ func (app *app) commands() []*command {
 		}},
 		{id: "question-log", title: "Show Log of the Question", target: app.targetQuestionWalk, run: func(id string) { app.showLog(id) }},
 		{id: "delete-question", title: "Delete Question", target: app.targetQuestionWalk, run: func(id string) {
-			app.runner.stop(app.rev, id)
-			app.rev.DeleteWalk(id)
+			app.runner.stop(app.rev.Get(), id)
+			app.rev.Get().DeleteWalk(id)
 			app.closeQuestion()
 			app.leaveGone()
 			app.saveReview()
 		}},
 
 		{id: "stop-walk", title: "Stop Walkthrough", target: app.targetWalk, can: app.busy,
-			run: func(id string) { app.runner.stop(app.rev, id) }},
+			run: func(id string) { app.runner.stop(app.rev.Get(), id) }},
 		{id: "regenerate-walk", title: "Regenerate Walkthrough", target: app.targetWalk,
 			can: func(id string) bool { return !app.busy(id) },
 			run: func(id string) { app.regenerate(id) }},
 		{id: "walk-log", title: "Show Log of the Walkthrough", tip: "What the agent did for this walkthrough", target: app.targetWalk,
 			run: func(id string) { app.showLog(id) }},
 		{id: "delete-walk", title: "Delete Walkthrough", tip: "Delete this walkthrough and the ones under it", target: app.targetWalk,
-			run: func(id string) { app.deleteWalk(app.rev.Walk(id)) }},
+			run: func(id string) { app.deleteWalk(app.rev.Get().Walk(id)) }},
 
 		{id: "copy-feedback", title: "Copy Feedback", target: app.targetFeedback, can: app.hasFeedback, run: func(_ string) {
 			text := app.feedback()
@@ -128,15 +128,15 @@ func (app *app) commands() []*command {
 			}},
 
 		{id: "explain", title: "Explain Changes", can: func(string) bool {
-			return !app.busy(store.TargetOverview) && !app.rev.Overview.Done() && len(app.loaded.Get().files) > 0
+			return !app.busy(store.TargetOverview) && !app.rev.Get().Overview.Done() && len(app.loaded.Get().files) > 0
 		}, run: func(string) { app.generateOverview() }},
 		{id: "stop-overview", title: "Stop Overview", can: func(string) bool { return app.busy(store.TargetOverview) },
-			run: func(string) { app.runner.stop(app.rev, store.TargetOverview) }},
+			run: func(string) { app.runner.stop(app.rev.Get(), store.TargetOverview) }},
 		{id: "regenerate-overview", title: "Regenerate Overview", can: func(string) bool {
-			return !app.busy(store.TargetOverview) && app.rev.Overview.Done() && len(app.loaded.Get().files) > 0
+			return !app.busy(store.TargetOverview) && app.rev.Get().Overview.Done() && len(app.loaded.Get().files) > 0
 		}, run: func(string) { app.regenerate("") }},
 		{id: "overview-log", title: "Show Log of the Overview", tip: "What the agent did to write this version of the overview",
-			target: app.targetOverviewLog, can: func(string) bool { return app.busy(store.TargetOverview) || app.rev.Overview != nil },
+			target: app.targetOverviewLog, can: func(string) bool { return app.busy(store.TargetOverview) || app.rev.Get().Overview != nil },
 			run: func(version string) { app.showOverviewLog(version) }},
 		{id: "delete-overview-version", title: "Delete Overview Version", tip: "Delete this version of the overview and the walkthroughs under it",
 			target: app.targetVersion, can: app.earlierVersion,
@@ -146,7 +146,7 @@ func (app *app) commands() []*command {
 			run: func(id string) { app.stopAhead(id) }},
 		{id: "start-over", title: "Start Over", tip: "Delete the overview and comments of this scope",
 			can: func(string) bool {
-				return app.rev.Overview != nil || len(app.rev.Threads) > 0 || len(app.rev.Walks) > 0
+				return app.rev.Get().Overview != nil || len(app.rev.Get().Threads) > 0 || len(app.rev.Get().Walks) > 0
 			},
 			run: func(string) { app.confirmStartOver() }},
 
@@ -154,21 +154,21 @@ func (app *app) commands() []*command {
 			can: func(string) bool { return app.loaded.Get().movedTo.Get() != "" && app.freshness() == overviewStale },
 			run: func(string) { app.setScope(gitx.Scope{Kind: gitx.ScopeCommit, Commit: app.loaded.Get().movedTo.Get()}) }},
 		{id: "open-archived-commit", title: "Open Commit of the Earlier Review", target: app.targetArchived,
-			can: func(id string) bool { return app.reviews.Find(id).MovedTo != "" },
+			can: func(id string) bool { return app.reviews.Get().Find(id).MovedTo != "" },
 			run: func(id string) {
-				app.setScope(gitx.Scope{Kind: gitx.ScopeCommit, Commit: app.reviews.Find(id).MovedTo})
+				app.setScope(gitx.Scope{Kind: gitx.ScopeCommit, Commit: app.reviews.Get().Find(id).MovedTo})
 			}},
 		{id: "move-archived", title: "Move Earlier Review to the Commit", target: app.targetArchived,
 			can: func(id string) bool {
-				earlier := app.reviews.Find(id)
+				earlier := app.reviews.Get().Find(id)
 				return earlier.MovedTo == "" && earlier.Probably != ""
 			},
-			run: func(id string) { app.moveArchived(app.reviews.Find(id)) }},
+			run: func(id string) { app.moveArchived(app.reviews.Get().Find(id)) }},
 		{id: "restore-archived", title: "Restore Earlier Review", tip: "Bring the review back to the uncommitted changes, with a warning that it was written for other changes",
-			target: app.targetArchived, can: func(string) bool { return app.rev.Empty() },
-			run: func(id string) { app.restoreArchived(app.reviews.Find(id)) }},
+			target: app.targetArchived, can: func(string) bool { return app.rev.Get().Empty() },
+			run: func(id string) { app.restoreArchived(app.reviews.Get().Find(id)) }},
 		{id: "delete-archived", title: "Delete Earlier Review", target: app.targetArchived, run: func(id string) {
-			earlier := app.reviews.Find(id)
+			earlier := app.reviews.Get().Find(id)
 			app.confirm("Delete the earlier review?", "Its overview, walkthroughs and comments are deleted.", "Delete", func() { app.deleteArchived(earlier) })
 		}},
 
@@ -481,7 +481,7 @@ func (app *app) targetWalk() (string, bool) {
 
 func (app *app) targetThread() (string, bool) {
 	id := app.threadID()
-	return id, id != "" && app.rev.Thread(id) != nil
+	return id, id != "" && app.rev.Get().Thread(id) != nil
 }
 
 func (app *app) targetQuestion() (string, bool) {
@@ -491,7 +491,7 @@ func (app *app) targetQuestion() (string, bool) {
 func (app *app) targetQuestionWalk() (string, bool) {
 	_, open := app.targetQuestion()
 	id := app.questionID()
-	return id, open && app.rev.Walk(id) != nil
+	return id, open && app.rev.Get().Walk(id) != nil
 }
 
 func (app *app) targetFeedback() (string, bool) { return "", app.page().kind == kindFeedback }
@@ -506,7 +506,7 @@ func (app *app) targetArchived() (string, bool) {
 }
 
 func (app *app) hasFeedback(string) bool {
-	return len(review.ExportedThreads(app.rev, app.exportOptions())) > 0
+	return len(review.ExportedThreads(app.rev.Get(), app.exportOptions())) > 0
 }
 
 // groupIndex finds the group with the id g, the part of a group page
@@ -528,7 +528,7 @@ func (app *app) groupFiles(groupID string) []string {
 
 func (app *app) groupViewed(groupID string) bool {
 	for _, f := range app.groupFiles(groupID) {
-		if !app.rev.Viewed[f] {
+		if !app.rev.Get().Viewed[f] {
 			return false
 		}
 	}
@@ -537,7 +537,7 @@ func (app *app) groupViewed(groupID string) bool {
 
 func (app *app) allViewed() bool {
 	for _, f := range app.loaded.Get().files {
-		if !app.rev.Viewed[f.Path] {
+		if !app.rev.Get().Viewed[f.Path] {
 			return false
 		}
 	}
@@ -554,18 +554,18 @@ func (app *app) selectedLines(file string) (editor.DiffLineRange, bool) {
 }
 
 func (app *app) setResolved(id string, resolved bool) {
-	app.rev.Thread(id).Resolved = resolved
+	app.rev.Get().Thread(id).Resolved = resolved
 	app.saveReview()
 }
 
 func (app *app) setExcluded(id string, excluded bool) {
-	app.rev.Thread(id).Excluded = excluded
+	app.rev.Get().Thread(id).Excluded = excluded
 	app.saveReview()
 }
 
 func (app *app) deleteThread(id string) {
-	app.runner.stop(app.rev, id)
-	app.rev.DeleteThread(id)
+	app.runner.stop(app.rev.Get(), id)
+	app.rev.Get().DeleteThread(id)
 	app.panel.Set(nil)
 	app.saveReview()
 }
