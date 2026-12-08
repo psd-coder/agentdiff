@@ -67,7 +67,7 @@ func newWatchedApp(t *testing.T, dir string) (*app, *[]*fakeWatch) {
 		return watch, nil
 	}
 	app.openRepo(dir)
-	if app.repo == nil {
+	if app.repo.Get() == nil {
 		t.Fatalf("open: %s", app.repoErr.Get())
 	}
 	t.Cleanup(app.unwatch)
@@ -89,19 +89,19 @@ func drain(app *app) {
 
 func TestWatchShowsNewCommits(t *testing.T) {
 	app, watches := newWatchedApp(t, fixtureRepo(t))
-	dir := app.repo.Root
+	dir := app.repo.Get().Root
 	git(t, dir, "add", ".")
 	git(t, dir, "commit", "-qm", "Commit the work")
 	(*watches)[1].emit("refs/heads")
 	drain(app)
-	if len(app.commits.rows) != 2 || app.commits.rows[0].Subject != "Commit the work" {
-		t.Fatalf("commits = %+v", app.commits.rows)
+	if len(app.commits.Get().rows) != 2 || app.commits.Get().rows[0].Subject != "Commit the work" {
+		t.Fatalf("commits = %+v", app.commits.Get().rows)
 	}
 }
 
 func TestWatchWaitsForIndexLock(t *testing.T) {
 	app, watches := newWatchedApp(t, fixtureRepo(t))
-	lock := filepath.Join(app.repo.Root, ".git", "index.lock")
+	lock := filepath.Join(app.repo.Get().Root, ".git", "index.lock")
 	write(t, filepath.Dir(lock), "index.lock", "")
 	gen := app.loader.gen
 	(*watches)[1].emit(".")
@@ -133,8 +133,8 @@ func TestWatchReloadsUncommittedChanges(t *testing.T) {
 	write(t, dir, "api/routes.go", "package api\n")
 	tree.emit("dist", "api")
 	drain(app)
-	if app.loader.gen == gen || !hasFile(app.files, "api/routes.go") {
-		t.Fatalf("files after a change in api: %+v", app.files)
+	if app.loader.gen == gen || !hasFile(app.loaded.Get().files, "api/routes.go") {
+		t.Fatalf("files after a change in api: %+v", app.loaded.Get().files)
 	}
 
 	app.setScope(gitx.Scope{Kind: gitx.ScopeCommit, Commit: "HEAD"})
@@ -159,7 +159,7 @@ func hasFile(files []gitx.FileChange, path string) bool {
 func TestWatchFollowsOpenProject(t *testing.T) {
 	app, watches := newWatchedApp(t, fixtureRepo(t))
 	first := *watches
-	if len(first) != 2 || first[0].dir != app.repo.Root || first[1].dir != filepath.Join(app.repo.Root, ".git") {
+	if len(first) != 2 || first[0].dir != app.repo.Get().Root || first[1].dir != filepath.Join(app.repo.Get().Root, ".git") {
 		t.Fatalf("watches = %+v", first)
 	}
 
@@ -168,7 +168,7 @@ func TestWatchFollowsOpenProject(t *testing.T) {
 	if first[0].ctx.Err() == nil || first[1].ctx.Err() == nil {
 		t.Error("the watches of the project open before still run")
 	}
-	if len(*watches) != 4 || (*watches)[2].dir != app.repo.Root {
+	if len(*watches) != 4 || (*watches)[2].dir != app.repo.Get().Root {
 		t.Fatalf("watches after the switch = %+v", *watches)
 	}
 

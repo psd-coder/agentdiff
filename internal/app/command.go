@@ -45,7 +45,7 @@ func (app *app) commands() []*command {
 		}, run: func(f string) {
 			lines, _ := app.selectedLines(f)
 			app.lineThread(f, lines)
-			app.diffs[f].state.SetSelectedLines(editor.DiffLineRange{}, false)
+			app.loaded.Get().diffs[f].selectLines(selectedLines{})
 		}},
 		{id: "comment-file", title: "Comment on File", target: app.targetFile, run: func(f string) {
 			app.newThread(review.Anchor{Kind: review.AnchorFile, File: f})
@@ -128,12 +128,12 @@ func (app *app) commands() []*command {
 			}},
 
 		{id: "explain", title: "Explain Changes", can: func(string) bool {
-			return !app.busy(store.TargetOverview) && !app.rev.Overview.Done() && len(app.files) > 0
+			return !app.busy(store.TargetOverview) && !app.rev.Overview.Done() && len(app.loaded.Get().files) > 0
 		}, run: func(string) { app.generateOverview() }},
 		{id: "stop-overview", title: "Stop Overview", can: func(string) bool { return app.busy(store.TargetOverview) },
 			run: func(string) { app.runner.stop(app.rev, store.TargetOverview) }},
 		{id: "regenerate-overview", title: "Regenerate Overview", can: func(string) bool {
-			return !app.busy(store.TargetOverview) && app.rev.Overview.Done() && len(app.files) > 0
+			return !app.busy(store.TargetOverview) && app.rev.Overview.Done() && len(app.loaded.Get().files) > 0
 		}, run: func(string) { app.regenerate("") }},
 		{id: "overview-log", title: "Show Log of the Overview", tip: "What the agent did to write this version of the overview",
 			target: app.targetOverviewLog, can: func(string) bool { return app.busy(store.TargetOverview) || app.rev.Overview != nil },
@@ -151,8 +151,8 @@ func (app *app) commands() []*command {
 			run: func(string) { app.confirmStartOver() }},
 
 		{id: "open-moved-commit", title: "Open Commit That Holds These Changes",
-			can: func(string) bool { return app.movedTo != "" && app.freshness() == overviewStale },
-			run: func(string) { app.setScope(gitx.Scope{Kind: gitx.ScopeCommit, Commit: app.movedTo}) }},
+			can: func(string) bool { return app.loaded.Get().movedTo.Get() != "" && app.freshness() == overviewStale },
+			run: func(string) { app.setScope(gitx.Scope{Kind: gitx.ScopeCommit, Commit: app.loaded.Get().movedTo.Get()}) }},
 		{id: "open-archived-commit", title: "Open Commit of the Earlier Review", target: app.targetArchived,
 			can: func(id string) bool { return app.reviews.Find(id).MovedTo != "" },
 			run: func(id string) {
@@ -243,7 +243,7 @@ func (app *app) cmd(id string) *command {
 
 // applies tells whether the command acts on target now.
 func (app *app) applies(cm *command, target string) bool {
-	if app.repo == nil && !cm.anywhere {
+	if app.repo.Get() == nil && !cm.anywhere {
 		return false
 	}
 	return cm.can == nil || cm.can(target)
@@ -252,7 +252,7 @@ func (app *app) applies(cm *command, target string) bool {
 // here is the target of the command from the menu bar or the palette, and
 // whether the command applies there.
 func (app *app) here(cm *command) (string, bool) {
-	if app.repo == nil && !cm.anywhere {
+	if app.repo.Get() == nil && !cm.anywhere {
 		return "", false
 	}
 	target := ""
@@ -439,7 +439,7 @@ func (app *app) cmdSegmented(ids []string, labels ...string) ui.Element {
 // focusChanges moves the keyboard focus to the list of changes, on the
 // scope open.
 func (app *app) focusChanges() {
-	if app.cmpr.uncommittedShown() && app.chosen.Kind == gitx.ScopeUncommitted {
+	if app.cmpr.Get().uncommittedShown() && app.chosen.Get().Kind == gitx.ScopeUncommitted {
 		app.focus.Set("uncommitted")
 		return
 	}
@@ -497,7 +497,7 @@ func (app *app) targetQuestionWalk() (string, bool) {
 func (app *app) targetFeedback() (string, bool) { return "", app.page().kind == kindFeedback }
 
 func (app *app) targetAll() (string, bool) {
-	return "", app.page().kind == kindAll && len(app.files) > 0
+	return "", app.page().kind == kindAll && len(app.loaded.Get().files) > 0
 }
 
 func (app *app) targetArchived() (string, bool) {
@@ -536,7 +536,7 @@ func (app *app) groupViewed(groupID string) bool {
 }
 
 func (app *app) allViewed() bool {
-	for _, f := range app.files {
+	for _, f := range app.loaded.Get().files {
 		if !app.rev.Viewed[f.Path] {
 			return false
 		}
@@ -545,11 +545,12 @@ func (app *app) allViewed() bool {
 }
 
 func (app *app) selectedLines(file string) (editor.DiffLineRange, bool) {
-	diff := app.diffs[file]
-	if diff == nil || diff.state == nil {
+	diff := app.loaded.Get().diffs[file]
+	if diff == nil {
 		return editor.DiffLineRange{}, false
 	}
-	return diff.state.SelectedLines()
+	selected := diff.selected.Get()
+	return selected.lines, selected.any
 }
 
 func (app *app) setResolved(id string, resolved bool) {

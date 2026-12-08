@@ -32,13 +32,15 @@ func TestComparisonPick(t *testing.T) {
 	rng := gitx.Scope{Kind: gitx.ScopeRange, From: "a", To: "b"}
 	comparison := comparison{branch: "main", base: "main", rng: &rng}
 
-	scope, all := comparison.pick("feature")
+	comparison.pick("feature")
+	scope, all := comparison.allScope()
 	want := gitx.Scope{Kind: gitx.ScopeBranch, Base: "main", Head: "feature"}
 	if !all || scope != want || comparison.rng != nil {
 		t.Fatalf("pick other branch: scope %+v, all %v, range %v", scope, all, comparison.rng)
 	}
 
-	if _, all := comparison.pick("main"); all || comparison.head != "" || !comparison.uncommittedShown() {
+	comparison.pick("main")
+	if _, all := comparison.allScope(); all || comparison.head != "" || !comparison.uncommittedShown() {
 		t.Errorf("pick checked-out branch: all %v, head %q", all, comparison.head)
 	}
 }

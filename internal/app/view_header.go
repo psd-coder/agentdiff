@@ -83,8 +83,8 @@ func (app *app) toolButton(id string, svg *ui.SVG, label string, tip func() stri
 }
 
 func (app *app) projectPicker() {
-	anchor := pickerButton(folderIcon, live(app, func() string { return app.repo.Name() }), func() string { return "" }, app.projectsOpen).
-		Tooltip(live(app, func() string { return app.repo.Root + "\n" + app.tooltip(app.cmd("switch-project")) })).Label("Project").
+	anchor := pickerButton(folderIcon, live(app, func() string { return app.repo.Get().Name() }), func() string { return "" }, app.projectsOpen).
+		Tooltip(live(app, func() string { return app.repo.Get().Root + "\n" + app.tooltip(app.cmd("switch-project")) })).Label("Project").
 		FocusBind(app.focus, "project").OnClick(func() { app.runOn("switch-project", "") })
 	anchor.OnKey(opensList(app.projectsOpen, func() { app.runOn("switch-project", "") }))
 	ui.Popover(anchor, app.projectsOpen, func(panel ui.Element) {
@@ -93,7 +93,7 @@ func (app *app) projectPicker() {
 			switch path {
 			case addProject:
 				app.chooseRepo()
-			case app.repo.Root:
+			case app.repo.Get().Root:
 			default:
 				app.openRepo(path)
 			}
@@ -141,8 +141,8 @@ func (app *app) projectList(add bool, choose func(path string)) ui.Element {
 		return rows
 	})
 	open := ""
-	if app.repo != nil {
-		open = app.repo.Root
+	if repo := app.repo.Peek(); repo != nil {
+		open = repo.Root
 	}
 	highlight := ui.NewSignal(open)
 	if recent := app.cfg.Peek().Recent; open == "" && len(recent) > 0 {
@@ -203,7 +203,7 @@ func (app *app) confirmRemoveProject(path string) {
 	detail := "AgentDiff forgets the folder. Its saved reviews stay and come back when you open it again."
 	app.confirm("Remove "+filepath.Base(path)+" from the list?", detail, "Remove", func() {
 		app.editConfig(func(cfg *store.Config) { cfg.RemoveRecent(path) })
-		if app.repo != nil && path == app.repo.Root {
+		if app.repo.Get() != nil && path == app.repo.Get().Root {
 			app.closeRepo()
 		}
 	})
@@ -211,8 +211,8 @@ func (app *app) confirmRemoveProject(path string) {
 
 func (app *app) branchPicker() {
 	ui.Row().Style(style.Align(style.Stretch), style.Gap(space(1))).Children(func() {
-		label := live(app, func() string { label, _ := app.cmpr.label(); return label })
-		detail := live(app, func() string { _, detail := app.cmpr.label(); return detail })
+		label := live(app, func() string { label, _ := app.cmpr.Get().label(); return label })
+		detail := live(app, func() string { _, detail := app.cmpr.Get().label(); return detail })
 		anchor := pickerButton(branchIcon, label, detail, app.branchesOpen).Label("Branch").
 			Tooltip(live(app, func() string { return app.tooltip(app.cmd("switch-branch")) })).
 			FocusBind(app.focus, "branch").OnClick(func() { app.runOn("switch-branch", "") })
@@ -231,8 +231,8 @@ func (app *app) toggleBranches() {
 }
 
 func (app *app) branchList() {
-	rows := func() []branchRow { return app.cmpr.branchRows(app.branchQuery.Get(), app.repo.Root) }
-	highlight := ui.NewSignal(app.cmpr.headBranch())
+	rows := func() []branchRow { return app.cmpr.Get().branchRows(app.branchQuery.Get(), app.repo.Get().Root) }
+	highlight := ui.NewSignal(app.cmpr.Peek().headBranch())
 	choose := func(row branchRow) {
 		app.branchesOpen.Set(false)
 		app.pickBranch(row.name)
@@ -245,7 +245,7 @@ func (app *app) branchList() {
 	}
 	var list *ui.ListElement[branchRow, string]
 	field := searchField(app.branchQuery, "Filter branches", func(k ui.TextKey) bool {
-		names := make([]string, 0, len(app.cmpr.branches))
+		names := make([]string, 0, len(app.cmpr.Get().branches))
 		for _, row := range rows() {
 			names = append(names, row.name)
 		}
@@ -280,12 +280,12 @@ func (app *app) branchList() {
 		app.branchItem(row, lr, openTree)
 	}).EstimatedRowHeight(branchRowHeight).KeepFocus().Style(style.MaxHeight(380), style.Shrink(1))
 	list.Label("Branches")
-	part(app, func() string { return app.cmpr.err }, func(err string) {
+	part(app, func() string { return app.cmpr.Get().err }, func(err string) {
 		if err != "" {
 			errorText("Could not list the branches: " + err).Style(style.Padding(space(1.5), space(2)))
 		}
 	})
-	ui.Show(live(app, func() bool { return app.cmpr.err == "" && len(rows()) == 0 }), func() { noMatch("branches") })
+	ui.Show(live(app, func() bool { return app.cmpr.Get().err == "" && len(rows()) == 0 }), func() { noMatch("branches") })
 }
 
 func (app *app) branchItem(row branchRow, lr ui.ListRow, openTree func(string)) {
@@ -332,15 +332,15 @@ func newCompareForm() *compareForm {
 func (app *app) openCompare() {
 	form := app.compareForm
 	form.mode.Set(compareBranches)
-	form.branch.Set(app.cmpr.headBranch())
-	form.base.Set(app.cmpr.base)
+	form.branch.Set(app.cmpr.Get().headBranch())
+	form.base.Set(app.cmpr.Get().base)
 	form.from.Set("")
 	form.to.Set("HEAD")
-	if app.cmpr.rng != nil {
+	if app.cmpr.Get().rng != nil {
 		form.mode.Set(compareRange)
-		form.from.Set(app.cmpr.rng.From)
-		form.to.Set(app.cmpr.rng.To)
-	} else if base := app.cmpr.commitBase(); base != "" {
+		form.from.Set(app.cmpr.Get().rng.From)
+		form.to.Set(app.cmpr.Get().rng.To)
+	} else if base := app.cmpr.Get().commitBase(); base != "" {
 		form.from.Set(base)
 	}
 	form.open.Set(true)
@@ -374,7 +374,7 @@ func (app *app) compareModal() {
 		heading("Compare")
 		ui.Segmented(form.mode, "Branches", "Range").Label("Compare")
 		ui.Show(func() bool { return form.mode.Get() == compareBranches }, func() {
-			branches := live(app, func() []string { return app.cmpr.branches })
+			branches := live(app, func() []string { return app.cmpr.Get().branches })
 			caption("Review the commits of a branch since it left its base. The branch does not have to be checked out.")
 			ui.Field("Branch", func() { ui.Combobox(form.branch, branches).Key("branch").AutoFocus() })
 			ui.Field("Base", func() { ui.Combobox(form.base, branches).Key("base") }).Error(func() string {

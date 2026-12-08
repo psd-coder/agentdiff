@@ -42,7 +42,7 @@ func (app *app) pageGone(page page) bool {
 	case kindWalk:
 		return app.rev.Walk(page.key) == nil
 	case kindFile:
-		return app.diffs[page.key] == nil
+		return app.loaded.Get().diffs[page.key] == nil
 	case kindArchived:
 		return app.reviews.Find(page.key) == nil
 	case kindGroup:

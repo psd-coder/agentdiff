@@ -29,7 +29,7 @@ func (app *app) codeLink(code string) (review.Ref, bool) {
 		return review.Ref{}, false
 	}
 	ref := review.Ref{File: file, Side: review.SideNew}
-	if app.diffs[file].change.Status == gitx.StatusDeleted {
+	if app.loaded.Get().diffs[file].change.Status == gitx.StatusDeleted {
 		ref.Side = review.SideOld
 	}
 	ref.Start, _ = strconv.Atoi(match[2])
@@ -41,11 +41,11 @@ func (app *app) codeLink(code string) (review.Ref, bool) {
 // changedFile is the changed file at the path, or the only one whose path
 // ends with it.
 func (app *app) changedFile(path string) (string, bool) {
-	if app.diffs[path] != nil {
+	if app.loaded.Get().diffs[path] != nil {
 		return path, true
 	}
 	found := ""
-	for file := range app.diffs {
+	for file := range app.loaded.Get().diffs {
 		if !strings.HasSuffix(file, "/"+path) {
 			continue
 		}
@@ -62,7 +62,7 @@ func (app *app) changedFile(path string) (string, bool) {
 func (app *app) followLink(dest string) {
 	ref, ok := app.codeLink(dest)
 	switch {
-	case ok && ref.Start > 0 && app.diffs[ref.File].state != nil:
+	case ok && ref.Start > 0 && app.loaded.Get().diffs[ref.File].state() != nil:
 		app.openRef(ref)
 	case ok:
 		app.goTo(page{kindFile, ref.File})

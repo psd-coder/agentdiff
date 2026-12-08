@@ -18,7 +18,7 @@ import (
 func TestRepoPromptFilesGoBeforeTheSettings(t *testing.T) {
 	app := newTestApp(t)
 	app.queue = make(chan func(), 64)
-	root := app.repo.Root
+	root := app.repo.Get().Root
 	write(t, root, ".agentdiff/prompts/overview.md", "Only list the risks.\n{{format}}\n{{files}}\n")
 	write(t, root, ".agentdiff/prompts/system.md", "Answer in Spanish.\n")
 	write(t, root, ".agentdiff/prompts/deeper.md", " \n")
@@ -64,7 +64,7 @@ func TestRepoPromptFilesGoBeforeTheSettings(t *testing.T) {
 
 func TestPromptsTab(t *testing.T) {
 	app := newTestApp(t)
-	write(t, app.repo.Root, ".agentdiff/prompts/overview.md", "Repo.\n{{format}}\n{{files}}\n")
+	write(t, app.repo.Get().Root, ".agentdiff/prompts/overview.md", "Repo.\n{{format}}\n{{files}}\n")
 	app.openSettings()
 	app.settings.tab.Set(promptsTab)
 	app.settings.prompts.picked.Set("Overview")
@@ -179,15 +179,15 @@ func TestOverviewNamesThePromptItWasWrittenWith(t *testing.T) {
 	}
 	file := ".agentdiff/prompts/overview.md"
 
-	write(t, app.repo.Root, file, "First version.\n{{format}}\n{{files}}\n")
+	write(t, app.repo.Get().Root, file, "First version.\n{{format}}\n{{files}}\n")
 	generate("First version.", ", with the prompt in .agentdiff/prompts/overview.md")
 
-	write(t, app.repo.Root, file, "Second version.\n{{format}}\n{{files}}\n")
+	write(t, app.repo.Get().Root, file, "Second version.\n{{format}}\n{{files}}\n")
 	generate("Second version.", ", with the prompt in .agentdiff/prompts/overview.md")
 
 	prompts := review.Prompts{review.PromptOverview: "From the settings.\n{{format}}\n{{files}}"}
 	app.cfg.Update(func(cfg *store.Config) { cfg.Prompts = prompts })
-	if err := os.Remove(filepath.Join(app.repo.Root, file)); err != nil {
+	if err := os.Remove(filepath.Join(app.repo.Get().Root, file)); err != nil {
 		t.Fatal(err)
 	}
 	generate("From the settings.", ", with the prompt from the settings")

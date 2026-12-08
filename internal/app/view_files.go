@@ -33,7 +33,7 @@ const (
 
 func (app *app) filePage(file string) {
 	ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
-		ui.DynamicOn(live(app, func() *fileDiff { return app.diffs[file] }), func(diff *fileDiff) {
+		ui.DynamicOn(live(app, func() *fileDiff { return app.loaded.Get().diffs[file] }), func(diff *fileDiff) {
 			if diff == nil {
 				emptyState("File not in this scope", file)
 				return
@@ -136,7 +136,7 @@ type pageRow struct {
 // diff of a file not folded, and a gap.
 func (app *app) cardRows(rows []pageRow, files []string) []pageRow {
 	for _, f := range files {
-		diff := app.diffs[f]
+		diff := app.loaded.Get().diffs[f]
 		if diff == nil {
 			continue
 		}
@@ -224,25 +224,11 @@ func statusLabel(fileChange gitx.FileChange) string {
 	return string(fileChange.Status)
 }
 
-// selectedRange is the lines of a diff the reader selected, if any.
-type selectedRange struct {
-	lines editor.DiffLineRange
-	any   bool
-	ready bool
-}
-
 func (app *app) fileHeader(diff *fileDiff, onPage bool) ui.Element {
 	change := diff.change
 	head := ui.Row().Style(style.Gap(space(2.5)), style.Padding(space(2), space(3)), style.Align(style.Center), style.Background(style.Palette.Surface))
 	if onPage {
 		head.Style(style.BorderWidth(0, 0, 1, 0), style.BorderColor(style.Palette.Border))
-	}
-	selected := func() selectedRange {
-		if diff.state == nil {
-			return selectedRange{}
-		}
-		lines, any := diff.state.SelectedLines()
-		return selectedRange{lines, any, true}
 	}
 	return head.Children(func() {
 		if onPage {
@@ -255,10 +241,10 @@ func (app *app) fileHeader(diff *fileDiff, onPage bool) ui.Element {
 		ui.Badge(statusLabel(change))
 		diffStat(change.Additions, change.Deletions).Style(style.FontSize(fontSmall))
 		// The hint takes the room the rest leaves, so it never cuts the path.
-		ui.Show(live(app, func() bool { sel := selected(); return sel.ready && !sel.any }), func() {
+		ui.Show(func() bool { return diff.state() != nil && !diff.selected.Get().any }, func() {
 			smallCaption("Click a line number, then Shift+click another to select a range").Style(style.SingleLine(true), style.Grow(1), style.Width(0))
 		}, func() { ui.Spacer() })
-		part(app, selected, func(sel selectedRange) {
+		ui.DynamicOn(diff.selected.Get, func(sel selectedLines) {
 			if !sel.any {
 				return
 			}
@@ -328,34 +314,30 @@ func (app *app) lineThread(file string, lines editor.DiffLineRange) {
 	})
 }
 
-// bodyModel is what the body of a file shows: its diff in a layout, or why
-// there is none.
+// bodyModel is what the body of a file shows, in a layout.
 type bodyModel struct {
-	loading bool
-	err     string
-	state   *editor.DiffState
+	fileBody
 	unified bool
 }
 
 func (app *app) diffBody(diff *fileDiff, fit bool) {
-	read := func() bodyModel { return bodyModel{diff.loading, diff.err, diff.state, app.cfg.Get().Unified} }
-	ui.DynamicOn(live(app, read), func(body bodyModel) {
+	ui.DynamicOn(func() bodyModel { return bodyModel{diff.body.Get(), app.cfg.Get().Unified} }, func(body bodyModel) {
 		switch {
 		case body.loading:
 			activityLine("Loading…").Style(style.Padding(space(4)))
 		case body.err != "":
 			ui.Text(body.err).Style(style.Padding(space(4)), style.TextColor(style.Palette.TextMuted))
 		case body.state != nil:
-			app.diffView(diff, body.unified, fit)
+			app.diffView(diff, body, fit)
 		}
 	})
 }
 
-func (app *app) diffView(diff *fileDiff, unified, fit bool) {
-	state, file := diff.state, diff.change.Path
+func (app *app) diffView(diff *fileDiff, body bodyModel, fit bool) {
+	state, file := body.state, diff.change.Path
 	state.FitContent, state.ScrollPastEnd = fit, !fit
 	state.Layout = editor.DiffSplit
-	if unified {
+	if body.unified {
 		state.Layout = editor.DiffUnified
 	}
 	state.SplitPercent = app.cfg.Peek().DiffSplit
@@ -364,10 +346,14 @@ func (app *app) diffView(diff *fileDiff, unified, fit bool) {
 			r = sel
 		}
 		app.lineThread(file, r)
-		state.SetSelectedLines(editor.DiffLineRange{}, false)
+		diff.selectLines(selectedLines{})
 		app.changed()
 	}
-	state.OnLineSelection = func(editor.DiffLineRange) { app.changed() }
+	readSelection := func() {
+		lines, any := state.SelectedLines()
+		diff.selected.Set(selectedLines{lines, any})
+	}
+	state.OnLineSelection = func(editor.DiffLineRange) { readSelection() }
 	state.RenderAnnotation = func(an editor.DiffAnnotation) {
 		ui.Column().Style(style.Padding(space(1), space(3))).Children(func() { app.threadCard(an.Key.(string)) })
 	}
@@ -375,6 +361,8 @@ func (app *app) diffView(diff *fileDiff, unified, fit bool) {
 	view := editor.DiffView(state).Style(style.Width(style.Fill)).ObserveInput(func(ev ui.InputEvent) {
 		if ev.Kind == ui.InputPointerUp || ev.Kind == ui.InputKeyUp {
 			app.keepSplit(state.SplitPercent)
+			// A click that clears the selection does not report it.
+			readSelection()
 		}
 	})
 	ui.Watch(app.codeColors.Get, func(colors, _ *editor.Theme) {
@@ -419,10 +407,10 @@ func (app *app) keepSplit(percent float32) {
 		return
 	}
 	app.editConfig(func(cfg *store.Config) { cfg.DiffSplit = percent })
-	for _, diff := range app.diffs {
-		if diff.state != nil && diff.state.SplitPercent != percent {
-			diff.state.SplitPercent = percent
-			diff.state.Refresh()
+	for _, diff := range app.loaded.Get().diffs {
+		if state := diff.state(); state != nil && state.SplitPercent != percent {
+			state.SplitPercent = percent
+			state.Refresh()
 		}
 	}
 }

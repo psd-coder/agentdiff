@@ -14,9 +14,9 @@ import (
 func TestCodeLink(t *testing.T) {
 	app := newTestApp(t)
 	for _, file := range []string{"cache/doc.go", "api/doc.go"} {
-		app.diffs[file] = &fileDiff{change: gitx.FileChange{Path: file}}
+		app.loaded.Get().diffs[file] = newFileDiff(gitx.FileChange{Path: file})
 	}
-	app.diffs["gone.go"] = &fileDiff{change: gitx.FileChange{Path: "gone.go", Status: gitx.StatusDeleted}}
+	app.loaded.Get().diffs["gone.go"] = newFileDiff(gitx.FileChange{Path: "gone.go", Status: gitx.StatusDeleted})
 	const cache = "cache/cache.go"
 	for code, want := range map[string]review.Ref{
 		"cache/cache.go":       {File: cache, Side: review.SideNew},
@@ -44,8 +44,8 @@ func TestCodeLink(t *testing.T) {
 
 func TestCodeInAnAnswerOpensTheDiff(t *testing.T) {
 	app := newTestApp(t)
-	diffs := app.diffs
-	app.diffs = nil
+	loaded := app.loaded.Get()
+	app.loaded.Set(newPerLoad())
 	step := review.Step{Title: "Keys", Text: "See `cache.go:6` and `other.go:1`."}
 	app.rev.Overview = &review.Overview{ID: "ov", Agent: agent.Claude, Generated: time.Now(), Walk: &review.Walkthrough{Summary: "s", Steps: []review.Step{step}}}
 	tt := ui.NewTester(app.view, 1300, 800)
@@ -64,7 +64,7 @@ func TestCodeInAnAnswerOpensTheDiff(t *testing.T) {
 	if got := links(); len(got) != 0 {
 		t.Fatalf("links before the changes are read: %q", got)
 	}
-	app.diffs = diffs
+	app.loaded.Set(loaded)
 	app.changed()
 	tt.Frame()
 	if got := links(); len(got) != 1 || got[0] != "cache.go:6" {
@@ -75,7 +75,7 @@ func TestCodeInAnAnswerOpensTheDiff(t *testing.T) {
 		t.Fatalf("page = %q", app.page().String())
 	}
 	want := editor.DiffLineRange{Side: editor.DiffNew, Start: 5, End: 5}
-	if got, ok := app.diffs["cache/cache.go"].state.SelectedLines(); !ok || got != want {
+	if got, ok := app.loaded.Get().diffs["cache/cache.go"].state().SelectedLines(); !ok || got != want {
 		t.Errorf("selected lines %+v, %v, want %+v", got, ok, want)
 	}
 }
@@ -84,8 +84,8 @@ func TestCodeInAnAnswerOpensTheDiff(t *testing.T) {
 func TestCodeLinkPastTheEnd(t *testing.T) {
 	for _, link := range []string{"cache.go:999", "cache.go:5-999", "cache.go:99999999999999999999", "README.md:40"} {
 		app := newTestApp(t)
-		git(t, app.repo.Root, "rm", "-q", "README.md")
-		app.openRepo(app.repo.Root)
+		git(t, app.repo.Get().Root, "rm", "-q", "README.md")
+		app.openRepo(app.repo.Get().Root)
 		tt := ui.NewTester(app.view, 1300, 800)
 		tt.Frame()
 		app.followLink(link)

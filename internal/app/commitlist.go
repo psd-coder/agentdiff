@@ -65,7 +65,7 @@ func (list *commitList) listed(gen int, log gitx.CommitLog, rows []gitx.Commit, 
 
 // more reports whether to read the next page, as the user scrolls near
 // the end of the rows. last is the last commit row in view.
-func (list *commitList) more(last int) bool {
+func (list commitList) more(last int) bool {
 	return !list.reading && len(list.rows) < list.total && (list.err == "" || last != list.failedAt)
 }
 

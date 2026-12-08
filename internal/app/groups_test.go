@@ -57,7 +57,7 @@ func TestGroupPageKeepsGroupAfterReload(t *testing.T) {
 	app := newTestApp(t)
 	app.queue = make(chan func(), 64)
 	app.goTo(page{kindGroup, "cache"})
-	write(t, app.repo.Root, "app/main.go", "package main\n")
+	write(t, app.repo.Get().Root, "app/main.go", "package main\n")
 	app.refresh()
 	waitLoad(t, app, "the reload")
 	drain(app)
