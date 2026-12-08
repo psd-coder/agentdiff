@@ -35,10 +35,10 @@ func (app *app) feedbackPage() {
 	ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
 		ui.Column().Style(style.Gap(space(2.5)), style.Padding(space(5), space(6)), style.BorderColor(style.Palette.Border), style.BorderWidth(0, 0, 1, 0)).Children(func() {
 			pageTitle("Feedback for the coding agent")
-			ui.Text(live(app, intro)).Style(style.TextColor(style.Palette.TextMuted))
+			ui.Text(intro).Style(style.TextColor(style.Palette.TextMuted))
 			ui.Row().Style(style.Gap(space(4)), style.Align(style.Center)).Children(func() {
-				ui.Checkbox(app.exportAgent, "Include agent replies").OnChange(app.changed)
-				ui.Checkbox(app.exportDone, "Include resolved threads").OnChange(app.changed)
+				ui.Checkbox(app.exportAgent, "Include agent replies")
+				ui.Checkbox(app.exportDone, "Include resolved threads")
 			})
 			ui.Row().Style(style.Gap(space(2))).Children(func() {
 				app.cmdPrimaryButton("copy-feedback", "", "Copy feedback")
@@ -50,7 +50,7 @@ func (app *app) feedbackPage() {
 			})
 		})
 		app.pageScroll(page{kind: kindFeedback}).Style(style.Grow(1), style.MinHeight(0), style.Width(style.Fill)).Children(func() {
-			codeText(live(app, app.feedback)).Style(style.Padding(space(4), space(6))).Selectable()
+			codeText(app.feedback).Style(style.Padding(space(4), space(6))).Selectable()
 		})
 	})
 }

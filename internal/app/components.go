@@ -325,11 +325,11 @@ func (app *app) draft(key string) *ui.Signal[string] {
 // it.
 func (app *app) composer[Value ui.StringValue](key string, placeholder Value, send func(text string) bool, buttons func(draft *ui.Signal[string], submit func())) {
 	draft := app.draft(key)
-	submit := app.do(func() {
+	submit := func() {
 		if text := draft.Peek(); strings.TrimSpace(text) != "" && send(text) {
 			draft.Set("")
 		}
-	})
+	}
 	ui.Column().Style(style.Gap(space(2)), style.Padding(space(2.5), space(3)), style.BorderColor(style.Palette.Border), style.BorderWidth(1, 0, 0, 0)).Children(func() {
 		ui.TextArea(draft).Lines(3, 10).Placeholder(placeholder).OnSubmit(submit).Key("draft-" + key).AutoFocus()
 		ui.Row().Style(style.Gap(space(2)), style.Align(style.Center)).Children(func() {
@@ -338,3 +338,14 @@ func (app *app) composer[Value ui.StringValue](key string, placeholder Value, se
 		})
 	})
 }
+
+// bound is the signal of a control that shows a value of the state. The
+// control writes the user's choice to it, and an OnChange passes it on.
+func bound[Value comparable](read func() Value) *ui.Signal[Value] {
+	value := ui.NewSignal(ui.Untrack(read))
+	ui.Watch(read, func(now, _ Value) { value.Set(now) })
+	return value
+}
+
+// itself is the key of a list item that is its own key.
+func itself[Item comparable](item Item) Item { return item }

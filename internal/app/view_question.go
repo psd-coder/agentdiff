@@ -92,12 +92,12 @@ func (app *app) targetLabel(parent, stepID string) string {
 // questionPanel shows the conversation of the question walk id about
 // target, or asks a new question for "".
 func (app *app) questionPanel(id string, target askTarget) {
-	title := live(app, func() string {
+	title := func() string {
 		if walk := app.rev.Get().Walk(id); walk != nil {
 			return app.rev.Get().WalkTitle(walk)
 		}
 		return "New question"
-	})
+	}
 	panelFrame().Children(func() {
 		panelBar().Children(func() {
 			ui.Text(title).Style(style.FontWeight(style.Bold), style.SingleLine(true), style.Shrink(1), style.Grow(1)).Tooltip(title)
@@ -107,7 +107,7 @@ func (app *app) questionPanel(id string, target askTarget) {
 			}
 			app.cmdButton("close-question", "", "Close")
 		})
-		caption(live(app, func() string { return "About: " + app.targetLabel(target.parent, target.stepID) })).
+		caption(func() string { return "About: " + app.targetLabel(target.parent, target.stepID) }).
 			Style(style.SingleLine(true), style.Padding(space(1.5), space(3)), style.BorderColor(style.Palette.Border), style.BorderWidth(0, 0, 1, 0))
 		ui.ScrollView().TrackScroll(app.scrollOf("question:"+id)).Style(style.Grow(1), style.MinHeight(0), style.Width(style.Fill)).Children(func() {
 			ui.Column().Style(style.Gap(space(3.5)), style.Padding(space(3))).Children(func() {
@@ -115,7 +115,7 @@ func (app *app) questionPanel(id string, target askTarget) {
 					app.earlierQuestions(target)
 					return
 				}
-				ui.For(live(app, func() []turnItem { return app.turnItems(id) }), func(item turnItem) int { return item.index }, func(item turnItem) {
+				ui.For(func() []turnItem { return app.turnItems(id) }, func(item turnItem) int { return item.index }, func(item turnItem) {
 					if item.index > 0 {
 						ui.Divider()
 					}
@@ -133,10 +133,10 @@ func (app *app) questionPanel(id string, target askTarget) {
 		app.questionComposer(id, target)
 		if id != "" {
 			panelFooter().Children(func() {
-				smallCaption(live(app, func() string {
+				smallCaption(func() string {
 					walk := app.rev.Get().Walk(id)
 					return writtenBy(walk.Agent, walk.Model, walk.Generated)
-				})).Style(style.Grow(1))
+				}).Style(style.Grow(1))
 				app.cmdButton("delete-question", id, "Delete")
 			})
 		}
@@ -165,7 +165,7 @@ func (app *app) turnItems(id string) []turnItem {
 // earlierQuestions lists the questions asked before about the same
 // thing, for a new question.
 func (app *app) earlierQuestions(target askTarget) {
-	read := func() []string {
+	ids := func() []string {
 		var ids []string
 		for _, w := range app.rev.Get().WalksOn(target.parent, target.stepID) {
 			if w.Question != "" {
@@ -174,15 +174,11 @@ func (app *app) earlierQuestions(target askTarget) {
 		}
 		return ids
 	}
-	part(app, read, func(ids []string) {
-		if len(ids) == 0 {
-			ui.Text("Ask the review agent anything about this. The answer is a short walkthrough with the code that shows it, and you can ask follow-up questions in the same conversation.").Style(style.TextColor(style.Palette.TextMuted))
-			return
-		}
+	ui.Show(func() bool { return len(ids()) == 0 }, func() {
+		ui.Text("Ask the review agent anything about this. The answer is a short walkthrough with the code that shows it, and you can ask follow-up questions in the same conversation.").Style(style.TextColor(style.Palette.TextMuted))
+	}, func() {
 		smallLabel("Asked before")
-		for _, id := range ids {
-			app.walkRow(id)
-		}
+		ui.For(ids, itself, app.walkRow)
 	})
 }
 
@@ -254,7 +250,7 @@ func (app *app) questionComposer(id string, target askTarget) {
 		if id != "" {
 			app.cmdButton("stop-walk", id, "Stop")
 		}
-		ui.PrimaryButton("Ask").Disabled(live(app, func() bool { return strings.TrimSpace(draft.Get()) == "" || busy() })).
+		ui.PrimaryButton("Ask").Disabled(func() bool { return strings.TrimSpace(draft.Get()) == "" || busy() }).
 			Tooltip("Ask (" + app.platform.keyLabel("CmdOrCtrl+Enter") + ")").OnClick(submit)
 	})
 }
@@ -282,16 +278,14 @@ func (app *app) questionItems() []questionItem {
 // questionsList lists every question of the review, for the Comments
 // page.
 func (app *app) questionsList() {
-	part(app, app.questionItems, func(items []questionItem) {
-		for _, item := range items {
-			linkCard().OnClick(app.do(func() { app.openQuestion(item.id) })).Children(func() {
-				ui.Text(item.about).Style(style.FontSize(fontSmall), style.TextColor(style.Palette.Accent), style.SingleLine(true))
-				ui.Text(item.question).Style(style.MaxLines(2))
-				smallCaption(item.meta)
-			})
-		}
-		if len(items) == 0 {
-			ui.Text("No questions yet. Use Ask about this step, or the question box under a walkthrough.").Style(style.TextColor(style.Palette.TextMuted))
-		}
+	ui.For(app.questionItems, func(item questionItem) string { return item.id }, func(item questionItem) {
+		linkCard().OnClick(func() { app.openQuestion(item.id) }).Children(func() {
+			ui.Text(item.about).Style(style.FontSize(fontSmall), style.TextColor(style.Palette.Accent), style.SingleLine(true))
+			ui.Text(item.question).Style(style.MaxLines(2))
+			smallCaption(item.meta)
+		})
+	})
+	ui.Show(func() bool { return len(app.questionItems()) == 0 }, func() {
+		ui.Text("No questions yet. Use Ask about this step, or the question box under a walkthrough.").Style(style.TextColor(style.Palette.TextMuted))
 	})
 }

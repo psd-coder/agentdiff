@@ -21,7 +21,6 @@ func TestDragDiffSplitOnAFilePage(t *testing.T) {
 		t.Fatalf("saved split %v, want about 40", split)
 	}
 	app.goTo(page{kindFile, "api/handler.go"})
-	app.changed()
 	tt.Frame()
 	if got := diffDividers(tt)[0].X; got >= divider.X-50 {
 		t.Errorf("the divider of the other file is at %v, want about %v", got, divider.X-100)

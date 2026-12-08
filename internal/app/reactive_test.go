@@ -23,11 +23,9 @@ func TestViewsFollowTheirSignals(t *testing.T) {
 	tt := ui.NewTester(app.view, 1300, 800)
 	for _, to := range []page{overview, {kind: kindAll}, {kindFile, "cache/cache.go"}, {kind: kindThreads}, {kind: kindFeedback}} {
 		app.goTo(to)
-		app.changed()
 		tt.Frame()
 	}
 	app.openThread(thread.ID)
-	app.changed()
 	tt.Frame()
 	for _, open := range []*ui.Signal[bool]{app.projectsOpen, app.palette.Open, app.shortcutsOpen} {
 		open.Set(true)

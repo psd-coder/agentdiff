@@ -367,7 +367,7 @@ func (app *app) appearanceTab() {
 	labeledForm(func() {
 		ui.Field("Theme:", func() {
 			picked := ui.NewSignal(themeIndex(app.cfg.Peek().Theme))
-			ui.Segmented(picked, "System", "Light", "Dark").Label("Theme").Style(style.AlignSelf(style.Start)).OnChange(app.do(func() {
+			ui.Segmented(picked, "System", "Light", "Dark").Label("Theme").Style(style.AlignSelf(style.Start)).OnChange(func() {
 				app.editConfig(func(cfg *store.Config) {
 					cfg.Theme = ""
 					if index := picked.Peek(); index > 0 {
@@ -377,11 +377,11 @@ func (app *app) appearanceTab() {
 				if app.win != nil {
 					app.applyTheme()
 				}
-			}))
+			})
 		})
 		ui.Field("Code theme:", func() {
 			picked := ui.NewSignal(codeThemeNamed(app.cfg.Peek().CodeTheme).name)
-			popUp(picked, codeThemeNames()).Label("Code theme").OnChange(app.do(func() { app.pickCodeTheme(picked.Peek()) }))
+			popUp(picked, codeThemeNames()).Label("Code theme").OnChange(func() { app.pickCodeTheme(picked.Peek()) })
 			ui.Text("Colors code in diffs and in answers. A theme with only dark colors, as Dracula, also brings its own background.").Style(style.FontSize(func() float32 { return ctx.Theme().FontSize - 1 }), style.TextColor(style.Palette.TextMuted))
 			app.markdown(codePreview)
 		})
@@ -412,9 +412,9 @@ func (app *app) agentTab(form *settingsForm) {
 	labeledForm(func() {
 		ui.Field("Agent:", func() {
 			picked := ui.NewSignal(ui.Untrack(provider))
-			ui.Segmented(picked, names...).Label("Agent").Style(style.AlignSelf(style.Start)).OnChange(app.do(func() {
+			ui.Segmented(picked, names...).Label("Agent").Style(style.AlignSelf(style.Start)).OnChange(func() {
 				app.editConfig(func(cfg *store.Config) { cfg.Provider = providers[picked.Peek()] })
-			}))
+			})
 		}).Description(func() string { return form.status[providers[provider()]].Get() })
 		ui.DynamicOn(provider, func(index int) { app.agentFields(form, providers[index]) })
 	})
@@ -423,7 +423,7 @@ func (app *app) agentTab(form *settingsForm) {
 // agentFields are the fields of the agent form, for the chosen provider.
 func (app *app) agentFields(settings *settingsForm, provider agent.Provider) {
 	form, efforts := newAgentForm(app.cfg.Peek().AgentOf(provider)), provider.Efforts()
-	save := app.do(func() { app.editConfig(func(cfg *store.Config) { cfg.SetAgent(form.config(provider)) }) })
+	save := func() { app.editConfig(func(cfg *store.Config) { cfg.SetAgent(form.config(provider)) }) }
 	text := func(value *ui.Signal[string], placeholder, label string, save func()) func() {
 		return func() { ui.TextInput(value).Placeholder(placeholder).Label(label).OnChange(save) }
 	}
@@ -434,7 +434,7 @@ func (app *app) agentFields(settings *settingsForm, provider agent.Provider) {
 		return func() { ui.Checkbox(value, label).OnChange(save) }
 	}
 	ahead := ui.NewSignal(app.cfg.Peek().DeeperAhead)
-	saveAhead := app.do(func() { app.editConfig(func(cfg *store.Config) { cfg.DeeperAhead = ahead.Peek() }) })
+	saveAhead := func() { app.editConfig(func(cfg *store.Config) { cfg.DeeperAhead = ahead.Peek() }) }
 	saveCommand := func() {
 		save()
 		if app.settingsWin != nil {

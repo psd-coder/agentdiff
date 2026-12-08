@@ -84,7 +84,7 @@ func (app *app) promptsTab(form *promptForm) {
 
 // promptFields edit the text of a prompt, and show its blocks.
 func (app *app) promptFields(form *promptForm, tpl review.Template, text *ui.Signal[string]) {
-	save := app.do(func() { app.savePrompts(form) })
+	save := func() { app.savePrompts(form) }
 	if _, ok := form.repo[tpl.Name]; ok {
 		ui.Field("", func() {
 			warningBox().Children(func() {
@@ -141,9 +141,9 @@ func (app *app) blockView(form *promptForm, name review.PromptName, block review
 		if form.blocks[key] == nil {
 			form.blocks[key] = ui.NewSignal(false)
 		}
-		ui.Show(live(app, func() bool { _, ok := app.blockText(name, block.Name); return ok }), func() {
+		ui.Show(func() bool { _, ok := app.blockText(name, block.Name); return ok }, func() {
 			ui.Collapsible("Show the text", form.blocks[key], func() {
-				codeQuote(live(app, func() string { text, _ := app.blockText(name, block.Name); return text })).Style(style.FontSize(fontTiny))
+				codeQuote(func() string { text, _ := app.blockText(name, block.Name); return text }).Style(style.FontSize(fontTiny))
 			})
 		})
 	})

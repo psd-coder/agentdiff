@@ -119,17 +119,30 @@ func (app *app) onScreen(rev *review.Review, target string) bool {
 		app.questionID() == target || app.threadID() == target
 }
 
-// markSeen clears the unseen marks of the targets on screen. The view
-// calls it in every frame, so a page that opens in any way clears its
-// mark.
-func (app *app) markSeen() {
-	if app.rev.Get() == nil || app.inactive.Get() {
+// shownTargets are the targets on screen.
+type shownTargets struct {
+	rev                    *review.Review
+	walk, question, thread string
+}
+
+// shownTargets are none while another app is in front.
+func (app *app) shownTargets() shownTargets {
+	if app.inactive.Get() {
+		return shownTargets{}
+	}
+	shown := shownTargets{rev: app.rev.Get(), question: app.questionID(), thread: app.threadID()}
+	if app.page().kind == kindWalk {
+		shown.walk = app.page().key
+	}
+	return shown
+}
+
+// markSeen clears the unseen marks of the targets shown.
+func (app *app) markSeen(shown, _ shownTargets) {
+	if shown.rev == nil {
 		return
 	}
-	app.targets.seen(app.rev.Get(), review.TargetOverview)
-	if app.page().kind == kindWalk {
-		app.targets.seen(app.rev.Get(), app.page().key)
+	for _, target := range []string{review.TargetOverview, shown.walk, shown.question, shown.thread} {
+		app.targets.seen(shown.rev, target)
 	}
-	app.targets.seen(app.rev.Get(), app.questionID())
-	app.targets.seen(app.rev.Get(), app.threadID())
 }

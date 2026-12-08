@@ -3,6 +3,7 @@ package app
 import (
 	"maps"
 	"slices"
+	"strings"
 
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -131,8 +132,12 @@ func (variant *codeVariant) tokenStyles(base *ui.Theme) []editor.TokenStyle {
 // the Markdown views, which read them as they are made.
 func (app *app) codeTheme() (*ui.Memo[*editor.Theme], *ui.Memo[*markdown.Options]) {
 	name := app.cfg.Select(func(cfg *store.Config) string { return cfg.CodeTheme })
+	files := ui.NewMemo(func() string { return strings.Join(slices.Sorted(maps.Keys(app.loaded.Get().diffs)), "\n") })
 	colors := ui.NewMemo(func() *editor.Theme { return codeThemeNamed(name.Get()).colors() })
 	options := ui.NewMemo(func() *markdown.Options {
+		// The code in a text links to the changed files, so the texts are
+		// made anew as those change.
+		files.Get()
 		colors := colors.Get()
 		code := &markdown.CodeColors{Text: style.Palette.Text}
 		if codeThemeNamed(name.Get()).ownBackground() {
@@ -145,21 +150,17 @@ func (app *app) codeTheme() (*ui.Memo[*editor.Theme], *ui.Memo[*markdown.Options
 			Theme:  &markdown.Theme{CodeColors: code, CodeBlockBackground: colors.Background},
 			OnLink: app.followLink,
 			CodeLink: func(code string) (string, bool) {
-				_, ok := app.codeLink(code)
-				return code, ok
+				return code, ui.Untrack(func() bool {
+					_, ok := app.codeLink(code)
+					return ok
+				})
 			},
 		}
 	})
 	return colors, options
 }
 
-// markdown shows text written in Markdown. It is made anew as the changed
-// files change, because the code in it links to them.
+// markdown shows text written in Markdown.
 func (app *app) markdown(text string) {
-	type model struct {
-		options *markdown.Options
-		files   []string
-	}
-	read := func() model { return model{app.md.Get(), slices.Sorted(maps.Keys(app.loaded.Get().diffs))} }
-	part(app, read, func(now model) { markdown.View(text, now.options) })
+	ui.DynamicOn(app.md.Get, func(options *markdown.Options) { markdown.View(text, options) })
 }

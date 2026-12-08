@@ -81,7 +81,6 @@ func TestPromptsTab(t *testing.T) {
 
 	form.texts[1].Set("Only list the risks. {{files}}")
 	app.savePrompts(form)
-	app.changed()
 	tt.Frame()
 	if !tt.HasText("Not saved. The block {{format}} is missing.") {
 		t.Errorf("no problem shown: %q", tt.Texts())
@@ -92,7 +91,6 @@ func TestPromptsTab(t *testing.T) {
 
 	form.texts[1].Set("Only list the risks. {{format}} {{files}}")
 	app.savePrompts(form)
-	app.changed()
 	tt.Frame()
 	if got := app.store.LoadConfig().Prompts[review.PromptOverview]; got != "Only list the risks. {{format}} {{files}}" {
 		t.Errorf("saved overview prompt = %q", got)
@@ -100,7 +98,6 @@ func TestPromptsTab(t *testing.T) {
 
 	form.texts[1].Set("Only list the risks. {{files}}")
 	app.savePrompts(form)
-	app.changed()
 	tt.Frame()
 	if got := app.store.LoadConfig().Prompts[review.PromptOverview]; got != "Only list the risks. {{format}} {{files}}" {
 		t.Errorf("a broken edit replaced the saved prompt with %q", got)
@@ -171,7 +168,6 @@ func TestOverviewNamesThePromptItWasWrittenWith(t *testing.T) {
 		if prompt := fake.last().Prompt; !strings.Contains(prompt, wantPrompt) {
 			t.Errorf("prompt does not hold %q:\n%s", wantPrompt, prompt)
 		}
-		app.changed()
 		tt.Frame()
 		if !slices.ContainsFunc(tt.Texts(), func(s string) bool { return strings.HasSuffix(s, wantByline) }) {
 			t.Errorf("no byline ending in %q: %q", wantByline, tt.Texts())
@@ -196,7 +192,7 @@ func TestOverviewNamesThePromptItWasWrittenWith(t *testing.T) {
 	generate("Add a section \"Checklist\"", ", with the default prompt")
 
 	app.rev.Get().Overview.Prompt = ""
-	app.changed()
+	app.saveReview()
 	tt.Frame()
 	byline := tt.Texts()[slices.IndexFunc(tt.Texts(), func(s string) bool { return strings.HasPrefix(s, "By Claude Code, ") })]
 	if strings.Contains(byline, "prompt") || strings.HasSuffix(byline, ", ") {

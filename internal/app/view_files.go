@@ -34,7 +34,7 @@ const (
 
 func (app *app) filePage(file string) {
 	ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
-		ui.DynamicOn(live(app, func() *fileDiff { return app.loaded.Get().diffs[file] }), func(diff *fileDiff) {
+		ui.DynamicOn(func() *fileDiff { return app.loaded.Get().diffs[file] }, func(diff *fileDiff) {
 			if diff == nil {
 				emptyState("File not in this scope", file)
 				return
@@ -62,7 +62,7 @@ func (app *app) groupPage(id string) {
 	app.cardList(rows, func(pageRow) {
 		diffPageHeader().Style(style.Align(style.Start)).Children(func() {
 			ui.Column().Style(style.Gap(space(1.5)), style.Grow(1), style.Shrink(1)).Children(func() {
-				part(app, read, func(group groupModel) {
+				ui.DynamicOn(read, func(group groupModel) {
 					heading(group.title)
 					if group.summary != "" {
 						ui.Text(group.summary).Style(style.TextColor(style.Palette.TextMuted))
@@ -96,7 +96,7 @@ func (app *app) allPage() {
 		}
 		diffPageHeader().Style(style.Align(style.Center)).Children(func() {
 			heading("All files diff")
-			part(app, app.changeTotals, func(totals changeTotals) {
+			ui.DynamicOn(app.changeTotals, func(totals changeTotals) {
 				ui.Textf("%d files", totals.files).Style(style.TextColor(style.Palette.TextMuted))
 				diffStat(totals.additions, totals.deletions)
 			})
@@ -162,7 +162,7 @@ type cardKey struct {
 func (app *app) cardList(rows func() []pageRow, other func(pageRow)) {
 	var list *ui.ListElement[pageRow, cardKey]
 	key := func(r pageRow) cardKey { return cardKey{r.kind, r.title, r.file} }
-	list = ui.List(live(app, rows), key, func(r pageRow, lr ui.ListRow) {
+	list = ui.List(rows, key, func(r pageRow, lr ui.ListRow) {
 		switch r.kind {
 		case headRow:
 			app.cardHead(r)
@@ -192,7 +192,7 @@ func (app *app) cardList(rows func() []pageRow, other func(pageRow)) {
 // under its pinned header would leave the page where its diff ended.
 func (app *app) keepFoldedInView(file string, show func()) {
 	first := true
-	ui.Watch(live(app, func() bool { return app.isFolded(file) }), func(folded, _ bool) {
+	ui.Watch(func() bool { return app.isFolded(file) }, func(folded, _ bool) {
 		if folded && !first {
 			show()
 		}
@@ -208,7 +208,7 @@ func (app *app) cardHead(row pageRow) {
 		head := app.fileHeader(row.diff, false)
 		head.Style(
 			style.BorderWidth(cardBorder), style.BorderColor(style.Palette.Border), style.Radius(cardRadius, cardRadius, 0, 0),
-			style.When(live(app, func() bool { return app.isFolded(row.file) }), style.Radius(cardRadius)),
+			style.When(func() bool { return app.isFolded(row.file) }, style.Radius(cardRadius)),
 		)
 	})
 }
@@ -237,7 +237,7 @@ func (app *app) fileHeader(diff *fileDiff, onPage bool) ui.Element {
 		} else {
 			app.foldButton(change.Path)
 			textLink(change.Path, style.Font(monoFont), style.FontWeight(style.Bold), style.TextColor(style.Palette.Text)).Tooltip("Open the file on its own page").
-				OnClick(app.do(func() { app.goTo(page{kindFile, change.Path}) }))
+				OnClick(func() { app.goTo(page{kindFile, change.Path}) })
 		}
 		ui.Badge(statusLabel(change))
 		diffStat(change.Additions, change.Deletions).Style(style.FontSize(fontSmall))
@@ -266,16 +266,16 @@ func (app *app) fileHeader(diff *fileDiff, onPage bool) ui.Element {
 // foldButton folds the card of the file to its header, or unfolds it.
 func (app *app) foldButton(file string) {
 	named := func(open, folded string) func() string {
-		return live(app, func() string {
+		return func() string {
 			if app.isFolded(file) {
 				return folded
 			}
 			return open
-		})
+		}
 	}
-	open := live(app, func() bool { return !app.isFolded(file) })
+	open := func() bool { return !app.isFolded(file) }
 	ghostButton().Expanded(open).Label(named("Fold", "Unfold")).Tooltip(named("Fold the diff", "Unfold the diff")).
-		OnClick(app.do(func() { app.setFolded(file, !app.isFolded(file)) })).
+		OnClick(func() { app.setFolded(file, !app.isFolded(file)) }).
 		Children(func() { disclosureArrow(open) })
 }
 
@@ -285,7 +285,7 @@ func (app *app) layoutSwitch() {
 }
 
 func (app *app) fileThreads(file string) {
-	read := func() []string {
+	ids := func() []string {
 		var ids []string
 		for _, th := range app.rev.Get().ThreadsOn(file) {
 			if th.Anchor.Kind == review.AnchorFile && (len(th.Messages) > 0 || th.ID == app.threadID()) {
@@ -294,14 +294,9 @@ func (app *app) fileThreads(file string) {
 		}
 		return ids
 	}
-	part(app, read, func(ids []string) {
-		if len(ids) == 0 {
-			return
-		}
+	ui.Show(func() bool { return len(ids()) > 0 }, func() {
 		ui.Column().Style(style.Gap(space(1.5)), style.Padding(space(2), space(3))).Children(func() {
-			for _, id := range ids {
-				app.threadCard(id)
-			}
+			ui.For(ids, itself, app.threadCard)
 		})
 	})
 }
@@ -348,7 +343,6 @@ func (app *app) diffView(diff *fileDiff, body bodyModel, fit bool) {
 		}
 		app.lineThread(file, r)
 		diff.selectLines(selectedLines{})
-		app.changed()
 	}
 	readSelection := func() {
 		lines, any := state.SelectedLines()
@@ -431,14 +425,14 @@ func (app *app) threadCard(id string) {
 		}
 		return cardModel{excerpt(cmp.Or(firstMessage(th), "New comment"), 160), app.threadMeta(th), id == app.threadID()}
 	}
-	open := live(app, func() bool { return read().open })
+	open := func() bool { return read().open }
 	linkRow().Style(
 		style.Height(threadCardHeight), style.Padding(space(1.5), space(2.5)), style.Gap(space(2.5)), style.Align(style.Center),
 		style.Background(style.Palette.Background), style.When(open, style.BorderWidth(2), style.BorderColor(style.Palette.Accent)),
-	).OnClick(app.do(func() { app.openThread(id) })).Children(func() {
+	).OnClick(func() { app.openThread(id) }).Children(func() {
 		ui.Column().Style(style.Grow(1), style.Shrink(1), style.Gap(space(0.5))).Children(func() {
-			ui.Text(live(app, func() string { return read().text })).Style(style.MaxLines(1))
-			smallCaption(live(app, func() string { return read().meta })).Style(style.SingleLine(true))
+			ui.Text(func() string { return read().text }).Style(style.MaxLines(1))
+			smallCaption(func() string { return read().meta }).Style(style.SingleLine(true))
 		})
 		app.targetMark(id)
 	})

@@ -65,7 +65,6 @@ func TestCodeInAnAnswerOpensTheDiff(t *testing.T) {
 		t.Fatalf("links before the changes are read: %q", got)
 	}
 	app.loaded.Set(loaded)
-	app.changed()
 	tt.Frame()
 	if got := links(); len(got) != 1 || got[0] != "cache.go:6" {
 		t.Fatalf("links %q, want cache.go:6 alone", got)

@@ -69,9 +69,6 @@ func (diff *fileDiff) selectLines(selected selectedLines) {
 
 type app struct {
 	win *mygo.Window
-	// version changes after each change of the state, for the views that
-	// show it, see changed.
-	version *ui.Signal[int]
 	// settingsWin is the settings window while it is open, and
 	// settingsShown is set once it has the height of its tab and shows.
 	settingsWin   *mygo.Window
@@ -79,9 +76,6 @@ type app struct {
 	// welcomeWin is the welcome window while it is open, in place of the
 	// main window.
 	welcomeWin *mygo.Window
-	// shownWindow is what the main window shows in its title bar and the
-	// Dock.
-	shownWindow windowState
 	// inactive is set while another app is in front.
 	inactive *ui.Signal[bool]
 	// queue takes the updates of a window-less app when a test wants to
@@ -290,7 +284,6 @@ func newApp(storage store.Store) *app {
 	app := &app{
 		store:          storage,
 		cfg:            ui.NewStore(storage.LoadConfig()),
-		version:        ui.NewSignal(0),
 		startAgent:     agent.Run,
 		perReview:      newPerReview(),
 		reviews:        ui.NewSignal(continuity.New(storage)),
@@ -344,10 +337,9 @@ func newApp(storage store.Store) *app {
 	return app
 }
 
-// update runs fn on the main thread and shows what it changed. Tests have
-// no window and run it at once, or put it on queue.
+// update runs fn on the main thread. Tests have no window and run it at
+// once, or put it on queue.
 func (app *app) update(fn func()) {
-	fn = app.do(fn)
 	switch {
 	case app.win != nil:
 		app.win.Update(fn)

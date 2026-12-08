@@ -177,7 +177,6 @@ func TestCommentOnFileAndExport(t *testing.T) {
 		t.Errorf("feedback =\n%s", got)
 	}
 	app.goTo(page{kind: kindFeedback})
-	app.changed()
 	tt.Frame()
 	if err := tt.Click("Copy feedback"); err != nil {
 		t.Fatal(err)
@@ -229,13 +228,11 @@ func TestResultStaysUnseenWhileInactive(t *testing.T) {
 		t.Fatal("the overview counts as seen while another app is in front")
 	}
 	app.targets.unseen.Add(runKey{app.rev.Get(), review.TargetOverview})
-	app.changed()
 	tt.Frame()
 	if got := app.windowState().unseen; got != 1 {
 		t.Fatalf("unseen while inactive = %d, want 1", got)
 	}
 	app.inactive.Set(false)
-	app.changed()
 	tt.Frame()
 	if got := app.windowState().unseen; got != 0 {
 		t.Errorf("unseen after coming back = %d, want 0", got)
@@ -276,7 +273,7 @@ func TestMoreButtonHidesWithoutActions(t *testing.T) {
 		t.Error("More shows on an overview without actions")
 	}
 	app.rev.Get().Overview = &review.Overview{ID: "ov", Markdown: "## 1. High level\nKeys.", Agent: agent.Claude, Generated: time.Now()}
-	app.changed()
+	app.saveReview()
 	tt.Frame()
 	if _, ok := tt.Find("More"); !ok {
 		t.Error("More is missing on a written overview")
@@ -303,7 +300,6 @@ func TestSidebarTooltipShowsShortcut(t *testing.T) {
 	}
 	app.editKeys(func(keymap *keymap) { keymap.assign("go-all", "CmdOrCtrl+Shift+A") })
 	tt.MoveTo(ui.Point{X: 5, Y: 5})
-	app.changed()
 	tt.Advance(time.Second)
 	hover("All files diff")
 	if !tt.HasText("All files diff (⇧⌘A)") {
@@ -345,7 +341,6 @@ func TestLineThreadAnnotation(t *testing.T) {
 	}
 	snapshot(t, tt, "file-line-thread")
 	app.closeThread()
-	app.changed()
 	tt.Frame()
 	if len(app.rev.Get().Threads) != 1 {
 		t.Error("closing a thread with messages dropped it")
@@ -543,7 +538,6 @@ func TestArchiveUncommitted(t *testing.T) {
 		app.refresh()
 		waitLoad(t, app, what)
 		drain(app)
-		app.changed()
 		tt.Frame()
 	}
 
@@ -552,14 +546,12 @@ func TestArchiveUncommitted(t *testing.T) {
 	fake.hold()
 	app.generateOverview()
 	reload("the busy reload")
-	app.changed()
 	if tt.HasText("Earlier reviews") {
 		t.Fatal("archived a review an agent writes into")
 	}
 	app.runner.stop(app.rev.Get(), store.TargetOverview)
 	pump(t, app, "the stopped overview", func() bool { return !app.logsOf(app.rev.Get())[0].running })
 	reload("the other changes")
-	app.changed()
 	if !tt.HasText("Earlier reviews") || !tt.HasText("Lower-case keys.") || !tt.HasText("Get a walkthrough of these changes") {
 		t.Fatalf("texts %q", tt.Texts())
 	}
@@ -602,7 +594,6 @@ func TestArchiveAndAdoptShowsWhereTheReviewCameFrom(t *testing.T) {
 		app.refresh()
 		waitLoad(t, app, what)
 		drain(app)
-		app.changed()
 		tt.Frame()
 	}
 
@@ -622,7 +613,6 @@ func TestArchiveAndAdoptShowsWhereTheReviewCameFrom(t *testing.T) {
 	}
 
 	app.startOver()
-	app.changed()
 	tt.Frame()
 	if tt.HasText("Moved here from earlier uncommitted changes, which had the same changes.") {
 		t.Errorf("the notice stayed after start over: %q", tt.Texts())
@@ -639,7 +629,6 @@ func TestStaleOverviewAndStartOver(t *testing.T) {
 		t.Errorf("stale warning missing: %q", tt.Texts())
 	}
 	app.startOver()
-	app.changed()
 	tt.Frame()
 	if app.rev.Get().Overview != nil || len(app.rev.Get().Threads) != 0 {
 		t.Errorf("review after start over = %+v", app.rev.Get())
@@ -667,7 +656,6 @@ func TestFailedSaveShowsNotice(t *testing.T) {
 
 	app.store = good
 	app.setViewed([]string{"cache/cache.go"}, false)
-	app.changed()
 	tt.Frame()
 	if tt.HasText("Could not save your changes") {
 		t.Errorf("save error shown after a save that worked: %q", tt.Texts())
@@ -686,7 +674,6 @@ func TestBadBaseShowsCommitsError(t *testing.T) {
 	}
 
 	app.compare("main", "main")
-	app.changed()
 	tt.Frame()
 	if tt.HasText("Could not list the commits") || !tt.HasText("Initial commit") {
 		t.Errorf("after a valid base: %q", tt.Texts())
@@ -1403,7 +1390,6 @@ func TestWalkthrough(t *testing.T) {
 	snapshot(t, tt, "walkthrough")
 
 	app.queue = make(chan func(), 64)
-	app.changed()
 	if err := tt.Click("Go deeper"); err != nil {
 		t.Fatal(err)
 	}
@@ -1490,7 +1476,6 @@ func TestDeeperAhead(t *testing.T) {
 	}
 	tt := ui.NewTester(app.view, 1400, 900)
 	app.showLog("")
-	app.changed()
 	tt.Frame()
 	// The deeper runs fork the overview's session and add nothing to it.
 	if !tt.HasText("24k tokens of context") {
@@ -1596,7 +1581,6 @@ func TestUnseenAnswerMarksItsRows(t *testing.T) {
 		t.Error("the scope of the thread is not unseen")
 	}
 	app.openThread(th.ID)
-	app.changed()
 	tt.Frame()
 	if app.state(th.ID).unseen || app.targets.unseenIn(app.rev.Get()) {
 		t.Error("the open thread stays unseen")
@@ -1652,7 +1636,6 @@ func TestToolbarBackAndForward(t *testing.T) {
 	app := newTestApp(t)
 	tt := ui.NewTester(app.view, 1300, 800)
 	app.goTo(page{kind: kindAll})
-	app.changed()
 	tt.Frame()
 	if err := tt.Click("Back"); err != nil {
 		t.Fatal(err)
@@ -1683,7 +1666,6 @@ func TestBackFromSnippet(t *testing.T) {
 	if app.page() != (page{kindFile, "cache/cache.go"}) {
 		t.Fatalf("page = %q", app.page().String())
 	}
-	app.changed()
 	tt.Frame()
 	if err := tt.Click("Back"); err != nil {
 		t.Fatal(err)
@@ -1716,7 +1698,6 @@ func TestQuestionPanel(t *testing.T) {
 		t.Fatalf("panel not open; page %q", app.page().String())
 	}
 	app.queue = make(chan func(), 64)
-	app.changed()
 	tt.Type("Why lower-case?")
 	tt.Frame()
 	tt.Key(ui.Cmd, ui.KeyEnter)
@@ -1740,13 +1721,11 @@ func TestQuestionPanel(t *testing.T) {
 	if req := fake.last(); !strings.Contains(req.Prompt, "follow-up question: And the tests?") || strings.Contains(req.Prompt, "The change set under review") || req.ResumeID != "q1" || req.Fork {
 		t.Errorf("follow-up request = %+v", req)
 	}
-	app.changed()
 	tt.Frame()
 	snapshot(t, tt, "question")
 
 	app.closeQuestion()
 	app.goTo(page{kind: kindThreads})
-	app.changed()
 	tt.Frame()
 	if !tt.HasText("1 follow-ups") && !tt.HasText("Jan") {
 		t.Logf("texts %q", tt.Texts())
@@ -1795,7 +1774,6 @@ func TestLeavingReviewClosesAskPanel(t *testing.T) {
 			tt.Frame()
 
 			tc.leave(app)
-			app.changed()
 			tt.Frame()
 			tt.Key(ui.Cmd, ui.KeyEnter)
 			tt.Frame()
@@ -1976,7 +1954,6 @@ func TestQuestionDraftsPerTarget(t *testing.T) {
 	shown := func(open func()) string {
 		t.Helper()
 		open()
-		app.changed()
 		tt.Frame()
 		tt.SetClipboard("")
 		tt.Key(ui.Cmd, ui.KeyA)
@@ -2025,7 +2002,6 @@ func TestKeyboardNavigation(t *testing.T) {
 	app.newThread(review.Anchor{Kind: review.AnchorFile, File: "cache/cache.go"})
 	app.rev.Get().Thread(app.threadID()).Messages = []review.Message{{Role: review.RoleUser, Text: "x"}}
 	app.toggleLog()
-	app.changed()
 	tt.Frame()
 	tt.Key(0, ui.KeyEscape)
 	if app.threadID() != "" || !app.logOpen.Get() {
@@ -2313,7 +2289,6 @@ func TestSelectLineRange(t *testing.T) {
 	check("+")
 
 	app.panel.Set(nil)
-	app.changed()
 	tt.Frame()
 	sel()
 	if err := tt.Click("Comment on lines 1–3"); err != nil {
@@ -2354,7 +2329,6 @@ func TestViewedFiles(t *testing.T) {
 
 	// On a group page, a file marked viewed leaves the sidebar.
 	app.goTo(page{kindGroup, "API"})
-	app.changed()
 	tt.Frame()
 	if err := tt.Click("Viewed"); err != nil {
 		t.Fatal(err)
@@ -2364,10 +2338,10 @@ func TestViewedFiles(t *testing.T) {
 		t.Errorf("group page: %q", tt.Texts())
 	}
 	app.rev.Get().Viewed["api/handler.go"] = false
+	app.saveReview()
 
 	// The open file leaves the sidebar too when it is marked viewed.
 	app.goTo(page{kindFile, "api/handler.go"})
-	app.changed()
 	tt.Frame()
 	if err := tt.Click("Viewed"); err != nil {
 		t.Fatal(err)
@@ -2379,12 +2353,13 @@ func TestViewedFiles(t *testing.T) {
 
 	// Previous file steps from the hidden open file.
 	app.rev.Get().Viewed["cache/cache.go"] = false
+	app.saveReview()
 	app.stepFile(-1)
 	if app.page() != (page{kindFile, "cache/cache.go"}) {
 		t.Errorf("previous file: %q", app.page().String())
 	}
 	app.rev.Get().Viewed["cache/cache.go"] = true
-	app.changed()
+	app.saveReview()
 	tt.Frame()
 
 	if err := tt.Click("Hide viewed files"); err != nil {
@@ -2523,7 +2498,6 @@ func TestFocusAndShortcuts(t *testing.T) {
 	}
 
 	click("Keyboard Shortcuts")
-	app.changed()
 	snapshot(t, tt, "shortcuts")
 	for _, s := range []string{"Keyboard shortcuts", "Go menu", "Next File", "⌥⌘↓", "⇧⌘B", "⌘P", "In the window"} {
 		if !tt.HasText(s) {
@@ -2635,7 +2609,6 @@ func TestCommandPalette(t *testing.T) {
 	}
 
 	app.goTo(overview)
-	app.changed()
 	tt.Frame()
 	open()
 	if got := titles(); slices.Contains(got, "Mark File as Viewed") || slices.Contains(got, "Comment on File") {
@@ -2792,7 +2765,6 @@ func TestShortcutSettings(t *testing.T) {
 
 	// A command outside the menu bar runs by its keys where it applies.
 	app.closeSettings()
-	app.changed()
 	tt.Frame()
 	tt.Key(ui.Cmd|ui.Shift, ui.KeyY)
 	tt.Frame()
@@ -2802,7 +2774,6 @@ func TestShortcutSettings(t *testing.T) {
 	// Also while the focus is in a text field.
 	app.setViewed([]string{"api/handler.go"}, false)
 	app.editKeys(func(keymap *keymap) { keymap.assign("mark-viewed", "CmdOrCtrl+Shift+U") })
-	app.changed()
 	if err := tt.Click("Comment on file"); err != nil {
 		t.Fatal(err)
 	}
@@ -3024,7 +2995,6 @@ func TestFocusPage(t *testing.T) {
 	run("focus-files")
 	want := app.page()
 	run("focus-page")
-	app.changed()
 	tt.Key(0, ui.KeyDown)
 	tt.Frame()
 	if tt.Focused("Files") || app.page() != want {
@@ -3076,7 +3046,6 @@ func TestAllFiles(t *testing.T) {
 	}
 
 	app.cfg.Update(func(cfg *store.Config) { cfg.FlatFiles = true })
-	app.changed()
 	tt.Frame()
 	if tt.HasText("1. Cache keys") || !tt.HasText("api/handler.go") || !tt.HasText("cache/cache.go") {
 		t.Errorf("flat page texts %q", tt.Texts())
@@ -3373,7 +3342,6 @@ func TestOverviewShowsCommitMessage(t *testing.T) {
 	}
 	app.setScope(gitx.Scope{Kind: gitx.ScopeUncommitted})
 	waitLoad(t, app, "the uncommitted changes")
-	app.changed()
 	tt.Frame()
 	if tt.HasText("Keys differ only by case in some callers.") {
 		t.Error("the uncommitted changes show the commit body")

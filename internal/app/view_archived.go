@@ -30,7 +30,7 @@ func (app *app) archivedPage(id string) {
 				app.cmdButton("delete-archived", id, "Delete")
 			})
 			caption(overviewBy(ov))
-			caption(live(app, func() string { return app.earlierStatus(id) }))
+			caption(func() string { return app.earlierStatus(id) })
 			seen := map[string]bool{}
 			switch {
 			case ov.Walk != nil:

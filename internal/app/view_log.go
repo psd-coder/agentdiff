@@ -57,7 +57,7 @@ func (app *app) usageLabel() usageLabel {
 }
 
 func (app *app) logPanel() {
-	runs := live(app, func() []*logRun {
+	runs := func() []*logRun {
 		var shown []*logRun
 		for _, r := range app.logsOf(app.rev.Get()) {
 			if app.inLog(r) {
@@ -65,12 +65,12 @@ func (app *app) logPanel() {
 			}
 		}
 		return shown
-	})
+	}
 	panelFrame().Children(func() {
 		panelBar().Children(func() {
 			ui.Text("Agent log").Style(style.FontWeight(style.Bold))
-			caption(live(app, app.logTargetLabel)).Style(style.SingleLine(true), style.Shrink(1), style.Grow(1))
-			part(app, app.usageLabel, func(usage usageLabel) {
+			caption(app.logTargetLabel).Style(style.SingleLine(true), style.Shrink(1), style.Grow(1))
+			ui.DynamicOn(app.usageLabel, func(usage usageLabel) {
 				if usage.label != "" {
 					caption(usage.label).Tooltip(usage.tip)
 				}

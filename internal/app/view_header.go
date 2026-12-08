@@ -41,9 +41,9 @@ func (app *app) toolbar() {
 		}).Style(style.Shrink(1)).Label("Changes")
 		ui.Spacer()
 		ui.Toolbar(func() {
-			label := live(app, func() string { label, _ := agentLabel(app.cfg.Get().Agent()); return label })
-			tip := live(app, func() string { _, tip := agentLabel(app.cfg.Get().Agent()); return tip })
-			ui.Button("").Key("agent-settings").Label(label).Tooltip(tip).OnClick(app.do(func() { app.openSettingsTab(agentTab) })).Children(func() {
+			label := func() string { label, _ := agentLabel(app.cfg.Get().Agent()); return label }
+			tip := func() string { _, tip := agentLabel(app.cfg.Get().Agent()); return tip }
+			ui.Button("").Key("agent-settings").Label(label).Tooltip(tip).OnClick(func() { app.openSettingsTab(agentTab) }).Children(func() {
 				caption(label).Style(style.SingleLine(true))
 			})
 			app.toolButton("agent-log", logIcon, "Agent log", func() string { return "Agent log" }, nil)
@@ -71,20 +71,20 @@ func orDefault(value string) string { return cmp.Or(value, "default") }
 func (app *app) toolButton(id string, svg *ui.SVG, label string, tip func() string, count func() int) {
 	cm := app.cmd(id)
 	ui.Button("").Key(id).Label(label).
-		Tooltip(live(app, func() string { return cmp.Or(app.keyTip(tip(), id), tip()) })).
-		Disabled(live(app, func() bool { return !app.applies(cm, "") })).
+		Tooltip(func() string { return cmp.Or(app.keyTip(tip(), id), tip()) }).
+		Disabled(func() bool { return !app.applies(cm, "") }).
 		OnClick(func() { app.runOn(id, "") }).
 		Children(func() {
 			ui.Icon(svg).Style(style.FontSize(iconTool))
 			if count != nil {
-				countBadge(live(app, count))
+				countBadge(count)
 			}
 		})
 }
 
 func (app *app) projectPicker() {
-	anchor := pickerButton(folderIcon, live(app, func() string { return app.repo.Get().Name() }), func() string { return "" }, app.projectsOpen).
-		Tooltip(live(app, func() string { return app.repo.Get().Root + "\n" + app.tooltip(app.cmd("switch-project")) })).Label("Project").
+	anchor := pickerButton(folderIcon, func() string { return app.repo.Get().Name() }, func() string { return "" }, app.projectsOpen).
+		Tooltip(func() string { return app.repo.Get().Root + "\n" + app.tooltip(app.cmd("switch-project")) }).Label("Project").
 		FocusBind(app.focus, "project").OnClick(func() { app.runOn("switch-project", "") })
 	anchor.OnKey(opensList(app.projectsOpen, func() { app.runOn("switch-project", "") }))
 	ui.Popover(anchor, app.projectsOpen, func(panel ui.Element) {
@@ -97,7 +97,6 @@ func (app *app) projectPicker() {
 			default:
 				app.openRepo(path)
 			}
-			app.changed()
 		}
 		panel.Style(style.Width(480), style.Gap(space(0.5)))
 		smallLabel("Projects").Style(style.Padding(space(1), space(2)))
@@ -133,13 +132,13 @@ const addProject = "add"
 // Return or Space calls choose with its path, addProject for the add row,
 // and CmdOrCtrl+Backspace or Delete removes the highlighted project.
 func (app *app) projectList(add bool, choose func(path string)) ui.Element {
-	rows := live(app, func() []string {
+	rows := func() []string {
 		rows := slices.Clone(app.cfg.Get().Recent)
 		if add {
 			rows = append(rows, addProject)
 		}
 		return rows
-	})
+	}
 	open := ""
 	if repo := app.repo.Peek(); repo != nil {
 		open = repo.Root
@@ -188,7 +187,6 @@ func (app *app) projectList(add bool, choose func(path string)) ui.Element {
 		case ev.Key == ui.KeyBackspace && ev.Mods == ui.Cmd, ev.Key == ui.KeyDelete && ev.Mods == 0:
 			if picked != addProject {
 				app.confirmRemoveProject(picked)
-				app.changed()
 			}
 		default:
 			return false
@@ -211,10 +209,10 @@ func (app *app) confirmRemoveProject(path string) {
 
 func (app *app) branchPicker() {
 	ui.Row().Style(style.Align(style.Stretch), style.Gap(space(1))).Children(func() {
-		label := live(app, func() string { label, _ := app.cmpr.Get().label(); return label })
-		detail := live(app, func() string { _, detail := app.cmpr.Get().label(); return detail })
+		label := func() string { label, _ := app.cmpr.Get().label(); return label }
+		detail := func() string { _, detail := app.cmpr.Get().label(); return detail }
 		anchor := pickerButton(branchIcon, label, detail, app.branchesOpen).Label("Branch").
-			Tooltip(live(app, func() string { return app.tooltip(app.cmd("switch-branch")) })).
+			Tooltip(func() string { return app.tooltip(app.cmd("switch-branch")) }).
 			FocusBind(app.focus, "branch").OnClick(func() { app.runOn("switch-branch", "") })
 		anchor.OnKey(opensList(app.branchesOpen, func() { app.runOn("switch-branch", "") }))
 		app.toolButton("compare", compareIcon, "Compare", func() string { return app.cmd("compare").tip }, nil)
@@ -236,12 +234,10 @@ func (app *app) branchList() {
 	choose := func(row branchRow) {
 		app.branchesOpen.Set(false)
 		app.pickBranch(row.name)
-		app.changed()
 	}
 	openTree := func(tree string) {
 		app.branchesOpen.Set(false)
 		app.openRepo(tree)
-		app.changed()
 	}
 	var list *ui.ListElement[branchRow, string]
 	field := searchField(app.branchQuery, "Filter branches", func(k ui.TextKey) bool {
@@ -271,7 +267,7 @@ func (app *app) branchList() {
 			highlight.Set(found[0].name)
 		}
 	})
-	list = pickList(live(app, rows), func(row branchRow) string { return row.name }, highlight, choose, func(row branchRow, lr ui.ListRow) {
+	list = pickList(rows, func(row branchRow) string { return row.name }, highlight, choose, func(row branchRow, lr ui.ListRow) {
 		ui.Effect(func() {
 			if lr.Selected() {
 				field.ActiveDescendant(lr.Element())
@@ -280,12 +276,12 @@ func (app *app) branchList() {
 		app.branchItem(row, lr, openTree)
 	}).EstimatedRowHeight(branchRowHeight).KeepFocus().Style(style.MaxHeight(380), style.Shrink(1))
 	list.Label("Branches")
-	part(app, func() string { return app.cmpr.Get().err }, func(err string) {
+	ui.DynamicOn(func() string { return app.cmpr.Get().err }, func(err string) {
 		if err != "" {
 			errorText("Could not list the branches: " + err).Style(style.Padding(space(1.5), space(2)))
 		}
 	})
-	ui.Show(live(app, func() bool { return app.cmpr.Get().err == "" && len(rows()) == 0 }), func() { noMatch("branches") })
+	ui.Show(func() bool { return app.cmpr.Get().err == "" && len(rows()) == 0 }, func() { noMatch("branches") })
 }
 
 func (app *app) branchItem(row branchRow, lr ui.ListRow, openTree func(string)) {
@@ -368,13 +364,13 @@ func (app *app) applyCompare() {
 }
 
 func (app *app) compareModal() {
-	form, apply := app.compareForm, app.do(app.applyCompare)
+	form, apply := app.compareForm, app.applyCompare
 	ui.Dialog(form.open, func(panel ui.Element) {
 		panel.Label("Compare").Style(style.Width(460), style.Gap(space(3)))
 		heading("Compare")
 		ui.Segmented(form.mode, "Branches", "Range").Label("Compare")
 		ui.Show(func() bool { return form.mode.Get() == compareBranches }, func() {
-			branches := live(app, func() []string { return app.cmpr.Get().branches })
+			branches := func() []string { return app.cmpr.Get().branches }
 			caption("Review the commits of a branch since it left its base. The branch does not have to be checked out.")
 			ui.Field("Branch", func() { ui.Combobox(form.branch, branches).Key("branch").AutoFocus() })
 			ui.Field("Base", func() { ui.Combobox(form.base, branches).Key("base") }).Error(func() string {

@@ -103,7 +103,7 @@ func (app *app) welcomeView() {
 	ctx := ui.Current()
 	ctx.Root().Style(style.When(func() bool { return ctx.Vibrancy().Get() }, style.Background(style.Transparent)))
 	problem := func(read func() string) {
-		part(app, read, func(text string) {
+		ui.DynamicOn(read, func(text string) {
 			if text != "" {
 				ui.Text(text).Style(style.TextColor(style.Palette.Danger), style.MaxWidth(340)).Selectable()
 			}
@@ -137,11 +137,10 @@ func (app *app) welcomeView() {
 			style.Width(320), style.NoShrink(true), style.Padding(top, space(2.5), space(2.5), space(2.5)), style.Gap(space(1)),
 			sidebarBackground(), style.BorderColor(style.Palette.Border), style.BorderWidth(0, 0, 0, 1),
 		).DragWindow().Children(func() {
-			ui.Show(live(app, func() bool { return len(app.cfg.Get().Recent) > 0 }), func() {
+			ui.Show(func() bool { return len(app.cfg.Get().Recent) > 0 }, func() {
 				smallLabel("Recent").Style(style.Padding(0, space(2), space(1), space(2)))
 				app.projectList(false, func(path string) {
 					app.openRepo(path)
-					app.changed()
 				}).Style(style.Grow(1), style.MinHeight(0))
 			}, func() {
 				ui.Text("No recent repositories").Style(style.TextColor(style.Palette.TextMuted), style.AlignSelf(style.Center), style.Margin(space(6), 0, 0, 0))

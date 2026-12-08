@@ -31,15 +31,9 @@ func (app *app) windowState() windowState {
 	return windowState{title: app.repo.Get().Name() + " — " + app.scopeLabel(), folder: app.repo.Get().Root, edited: edited, unseen: unseen}
 }
 
-// syncWindow gives the main window the title, folder and edited mark of
-// the open review, when they changed.
-func (app *app) syncWindow() {
-	state := app.windowState()
-	if app.win == nil || state == app.shownWindow {
-		return
-	}
-	shown := app.shownWindow
-	app.shownWindow = state
+// showState gives the main window the title, folder and edited mark of the
+// open review, where they differ from the ones shown.
+func (app *app) showState(state, shown windowState) {
 	if state.title != shown.title {
 		app.win.SetTitle(state.title)
 	}

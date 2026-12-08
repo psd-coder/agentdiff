@@ -93,10 +93,10 @@ func (app *app) shortcutsModal() {
 			})
 		})
 		ui.Row().Style(style.Gap(space(2)), style.Align(style.Center)).Children(func() {
-			ui.Button("Change shortcuts…").OnClick(app.do(func() {
+			ui.Button("Change shortcuts…").OnClick(func() {
 				app.shortcutsOpen.Set(false)
 				app.openSettingsTab(shortcutsTab)
-			}))
+			})
 			ui.Spacer()
 			ui.PrimaryButton("Done").AutoFocus().OnClick(func() { app.shortcutsOpen.Set(false) })
 		})
