@@ -30,7 +30,11 @@ const (
 func (app *app) view() {
 	ctx := ui.Current()
 	ctx.Root().Style(style.When(func() bool { return ctx.Vibrancy().Get() }, style.Background(style.Transparent)))
-	ui.Show(live(app, func() bool { return app.repo.Get() != nil }), func() {
+	ui.Watch(app.shownTargets, app.markSeen)
+	if app.win != nil {
+		ui.Watch(app.windowState, app.showState)
+	}
+	ui.Show(func() bool { return app.repo.Get() != nil }, func() {
 		app.keys()
 		ui.Split(app.sidebarW, app.sidebar, func() {
 			ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(style.Palette.Background)).Children(func() {
@@ -53,7 +57,7 @@ type sideKey struct{ panel, log bool }
 // it when one is open. The page keeps its elements as a panel opens and
 // closes, so it lies over the empty first pane of the split.
 func (app *app) content() {
-	side := live(app, func() sideKey { return sideKey{panel: app.threadOpen() || app.questionOpen(), log: app.logOpen.Get()} })
+	side := func() sideKey { return sideKey{panel: app.threadOpen() || app.questionOpen(), log: app.logOpen.Get()} }
 	open := func() bool { return side() != sideKey{} }
 	const divider = 1
 	ui.Box().Style(style.Grow(1), style.MinHeight(0), style.Width(style.Fill), style.Padding(0), style.When(open, style.PaddingRight(divider))).Children(func() {
@@ -96,7 +100,7 @@ type panelKey struct {
 }
 
 func (app *app) sidePanel() {
-	ui.DynamicOn(live(app, func() panelKey { return panelKey{app.rev.Get(), app.panel.Get()} }), func(key panelKey) {
+	ui.DynamicOn(func() panelKey { return panelKey{app.rev.Get(), app.panel.Get()} }, func(key panelKey) {
 		switch panel := key.panel.(type) {
 		case panelThread:
 			if thread := key.rev.Thread(string(panel)); thread != nil {
@@ -186,7 +190,7 @@ func (app *app) scopeList() {
 			app.uncommittedRow()
 		})
 	})
-	ui.Text(live(app, app.commitsTitle)).Style(style.FontSize(func() float32 { return ctx.Theme().FontSize - 1 }), style.FontWeight(600), style.TextColor(style.Palette.TextMuted), style.SingleLine(true), style.NoShrink(true), style.Padding(space(4.5), space(4.5), space(1), space(4.5)))
+	ui.Text(app.commitsTitle).Style(style.FontSize(func() float32 { return ctx.Theme().FontSize - 1 }), style.FontWeight(600), style.TextColor(style.Palette.TextMuted), style.SingleLine(true), style.NoShrink(true), style.Padding(space(4.5), space(4.5), space(1), space(4.5)))
 	app.commitList()
 }
 
@@ -194,21 +198,21 @@ func (app *app) scopeList() {
 // scope shows in the accent color while the list has the focus, and in
 // gray without it.
 func (app *app) changesList(rows func() []changeRow) *ui.ListElement[changeRow, string] {
-	chosen := bound(app, func() string { return app.chosen.Get().Key() })
+	chosen := bound(func() string { return app.chosen.Get().Key() })
 	focused := ui.NewSignal(false)
-	list := ui.List(live(app, rows), func(row changeRow) string { return row.key }, func(row changeRow, lr ui.ListRow) {
+	list := ui.List(rows, func(row changeRow) string { return row.key }, func(row changeRow, lr ui.ListRow) {
 		app.changeItem(row, lr, func() bool { return focused.Get() && lr.Selected() })
 	}).Select(chosen).RowLabel(func(row changeRow) string { return row.text }).
 		Header(func(row changeRow) bool { return row.kind == noteRow }).
 		RowStyle(style.Of(style.Direction(style.Horizontal), style.Align(style.Center), style.Gap(space(2)), style.Padding(space(1.5), space(2)), style.Radius(radiusControl)))
 	list.OnFocus(func(in bool) { focused.Set(in) })
-	list.OnChange(app.do(func() {
+	list.OnChange(func() {
 		all := rows()
 		index := slices.IndexFunc(all, func(row changeRow) bool { return row.key == chosen.Peek() })
 		if index >= 0 && chosen.Peek() != app.chosen.Get().Key() {
 			app.setScope(all[index].scope)
 		}
-	}))
+	})
 	return list
 }
 
@@ -232,7 +236,6 @@ func (app *app) uncommittedRow() {
 		}
 		app.setScope(to.scope)
 		app.focus.Set("commits")
-		app.changed()
 		return true
 	})
 }
@@ -244,11 +247,10 @@ func (app *app) commitList() {
 	list := app.changesList(app.changeRows).NearEnd(commitsAhead).MoveAnimation(ui.Snappy).EndReached(func(last int) {
 		if last -= len(app.changesAbove()); app.commits.Get().more(last) {
 			app.readCommitPage(last)
-			app.changed()
 		}
 	}).Style(style.Grow(1), style.Shrink(1), style.MinHeight(0), style.Width(style.Fill), style.Padding(space(0.5), space(2.5), space(2.5), space(2.5)), style.Gap(space(0.5)))
 	list.Label("Commits").FocusRing(false).FocusBind(app.focus, "commits")
-	ui.Watch(live(app, func() string { return app.commits.Get().key }), func(_, _ string) { list.ScrollTo(0, style.Start) })
+	ui.Watch(func() string { return app.commits.Get().key }, func(_, _ string) { list.ScrollTo(0, style.Start) })
 }
 
 // changeItem makes the content of a row that opens a scope, in the look of
@@ -289,7 +291,7 @@ func (app *app) noteItem(row changeRow) {
 	ui.Column().Style(style.Gap(space(1)), style.Shrink(1)).Children(func() {
 		errorText(row.text)
 		if row.retry {
-			textLink("Try again", style.FontSize(fontSmall)).Style(style.AlignSelf(style.Start)).OnClick(app.do(func() { app.readCommitPage(app.commits.Get().failedAt) }))
+			textLink("Try again", style.FontSize(fontSmall)).Style(style.AlignSelf(style.Start)).OnClick(func() { app.readCommitPage(app.commits.Get().failedAt) })
 		}
 	})
 }
@@ -309,7 +311,7 @@ func (app *app) scopeMark(scope gitx.Scope) {
 		}
 		return marks{app.targets.state(rev, review.TargetOverview), app.targets.unseenIn(rev)}
 	}
-	part(app, read, func(m marks) {
+	ui.DynamicOn(read, func(m marks) {
 		switch {
 		case m.overview.status == targetRunning:
 			smallSpinner().Tooltip("Writing the overview")
@@ -333,7 +335,7 @@ func unseenDot(color style.Color, tip string) {
 // latest answer did not come, and a dot while the user did not see the end
 // of its run.
 func (app *app) targetMark(target string) {
-	part(app, func() targetState { return app.state(target) }, func(state targetState) {
+	ui.DynamicOn(func() targetState { return app.state(target) }, func(state targetState) {
 		switch state.status {
 		case targetQueued, targetRunning:
 			smallSpinner()
@@ -423,13 +425,13 @@ func (app *app) commitsTitle() string {
 
 // scopeHeader names the changes under review, above their review.
 func (app *app) scopeHeader() {
-	label := live(app, app.scopeLabel)
+	label := app.scopeLabel
 	ui.Column().Style(style.Gap(space(0.5)), style.Padding(space(2.5), space(4)), style.NoShrink(true), style.BorderColor(style.Palette.Border), style.BorderWidth(0, 0, 1, 0)).Children(func() {
 		ui.Row().Style(style.Gap(space(1.5)), style.Align(style.Center)).Children(func() {
 			ui.Text(label).Style(style.FontWeight(style.Bold), style.SingleLine(true), style.Shrink(1)).Tooltip(label)
-			ui.Show(live(app, app.loader.switching), func() { smallSpinner().Label("Reading changes") })
+			ui.Show(app.loader.switching, func() { smallSpinner().Label("Reading changes") })
 		})
-		part(app, app.changeTotals, func(totals changeTotals) {
+		ui.DynamicOn(app.changeTotals, func(totals changeTotals) {
 			if totals.files == 0 {
 				return
 			}
@@ -445,7 +447,7 @@ func (app *app) scopeHeader() {
 // navSidebar is a sidebar whose items open pages. items makes its items
 // with end, which makes what follows the label of the item of a page.
 func (app *app) navSidebar(items func(end func(item page, fn func()))) ui.Element {
-	chosen := bound(app, func() string { return app.page().String() })
+	chosen := bound(func() string { return app.page().String() })
 	focused := ui.NewSignal(false)
 	end := func(item page, fn func()) {
 		rowEnd(func() bool { return focused.Get() && chosen.Get() == item.String() }, fn)
@@ -454,11 +456,11 @@ func (app *app) navSidebar(items func(end func(item page, fn func()))) ui.Elemen
 	// The sidebar hears OnFocus itself, for the color of the chosen row.
 	ui.Watch(bar.Focused, func(in, _ bool) { focused.Set(in) })
 	return bar.Style(sidebarBackground()).
-		OnChange(app.do(func() { app.goTo(parsePage(chosen.Peek())) }))
+		OnChange(func() { app.goTo(parsePage(chosen.Peek())) })
 }
 
 func (app *app) reviewNav() {
-	tip := func(text, id string) func() string { return live(app, func() string { return app.keyTip(text, id) }) }
+	tip := func(text, id string) func() string { return func() string { return app.keyTip(text, id) } }
 	app.navSidebar(func(end func(page, func())) {
 		sidebarHeading("Review", nil)
 		ui.SidebarItem(overview.String(), overviewIcon, "Overview").Children(func() {
@@ -466,7 +468,7 @@ func (app *app) reviewNav() {
 		}).Tooltip(tip("Overview", "go-overview")).ContextMenu(func(m *ui.Menu) {
 			app.cmdMenu(m, "", "explain", "stop-overview", "regenerate-overview", "overview-log", "", "start-over")
 		})
-		ui.For(live(app, app.walkItems), func(item walkItem) string { return item.id }, func(item walkItem) {
+		ui.For(app.walkItems, func(item walkItem) string { return item.id }, func(item walkItem) {
 			to := page{kindWalk, item.id}
 			ui.SidebarItem(to.String(), nil, strings.Repeat("    ", item.depth)+excerpt(item.title, 36)).Tooltip(item.title).Children(func() {
 				end(to, func() { app.targetMark(item.id) })
@@ -477,11 +479,11 @@ func (app *app) reviewNav() {
 		ui.SidebarItem(page{kind: kindAll}.String(), filesIcon, "All files diff").Tooltip(tip("All files diff", "go-all"))
 		threads := page{kind: kindThreads}
 		ui.SidebarItem(threads.String(), messageIcon, "Questions & comments").Tooltip(tip("Questions & comments", "go-threads")).Children(func() {
-			end(threads, func() { countBadge(live(app, func() int { return len(app.rev.Get().Threads) })) })
+			end(threads, func() { countBadge(func() int { return len(app.rev.Get().Threads) }) })
 		})
 		feedback := page{kind: kindFeedback}
 		ui.SidebarItem(feedback.String(), sendIcon, "Feedback").Tooltip(tip("Feedback", "go-feedback")).Children(func() {
-			end(feedback, func() { countBadge(live(app, app.feedbackCount)) })
+			end(feedback, func() { countBadge(app.feedbackCount) })
 		})
 	}).Style(style.NoShrink(true)).Label("Review")
 }
@@ -599,9 +601,9 @@ func (app *app) fileNav() {
 		})
 	})
 	app.navSidebar(func(end func(page, func())) {
-		ui.For(live(app, app.groupItems), func(g groupItem) string { return g.id }, func(g groupItem) {
+		ui.For(app.groupItems, func(g groupItem) string { return g.id }, func(g groupItem) {
 			files := func() {
-				ui.For(live(app, func() []fileItem { return app.fileItems(g.id) }), func(f fileItem) string { return f.path }, func(f fileItem) {
+				ui.For(func() []fileItem { return app.fileItems(g.id) }, func(f fileItem) string { return f.path }, func(f fileItem) {
 					item := app.fileNavItem(f, end)
 					if g.id != "" {
 						item.Level(2)
@@ -618,10 +620,10 @@ func (app *app) fileNav() {
 			app.groupNavItem(g, end)
 			ui.Show(func() bool { return !app.groupsFolded.Has(g.id) }, files)
 		})
-		ui.Show(live(app, func() bool {
+		ui.Show(func() bool {
 			return len(app.loaded.Get().files) > 0 && !slices.ContainsFunc(app.loaded.Get().files, func(f gitx.FileChange) bool { return app.listed(f.Path) })
-		}), func() { caption("All files are viewed.").Style(style.Padding(space(1), space(3))) })
-		ui.Show(live(app, app.loader.firstLoad), func() { activityLine("Reading changes…").Style(style.Padding(space(2), space(3))) })
+		}, func() { caption("All files are viewed.").Style(style.Padding(space(1), space(3))) })
+		ui.Show(app.loader.firstLoad, func() { activityLine("Reading changes…").Style(style.Padding(space(2), space(3))) })
 	}).Style(style.Grow(1), style.Shrink(1), style.MinHeight(0)).Label("Files").FocusBind(app.focus, "files").OnKey(app.foldKey)
 }
 
@@ -679,7 +681,7 @@ func (app *app) fileNavItem(file fileItem, end func(page, func())) ui.Element {
 	to := page{kindFile, file.path}
 	item := ui.SidebarItem(to.String(), nil, path.Base(file.path)).Tooltip(file.path).ContextMenu(func(m *ui.Menu) { app.fileMenu(m, file.path) })
 	if file.viewed {
-		item.Style(style.When(live(app, func() bool { return app.page() != to }), style.TextColor(style.Palette.TextMuted)))
+		item.Style(style.When(func() bool { return app.page() != to }, style.TextColor(style.Palette.TextMuted)))
 	}
 	marks := func() {
 		if file.threads > 0 {
@@ -718,7 +720,7 @@ type mainKey struct {
 
 func (app *app) main() {
 	ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
-		ui.DynamicOn(live(app, func() mainKey { return mainKey{app.rev.Get(), app.page(), app.loaded.Get().loadErr} }), func(key mainKey) {
+		ui.DynamicOn(func() mainKey { return mainKey{app.rev.Get(), app.page(), app.loaded.Get().loadErr} }, func(key mainKey) {
 			if key.loadErr != "" {
 				errorState("Could not read the changes", key.loadErr)
 				return

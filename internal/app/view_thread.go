@@ -25,7 +25,7 @@ func (app *app) threadPanel(thread *review.Thread) {
 			}
 			if linked {
 				textLink(anchor.Label(), style.FontWeight(style.Bold), style.TextColor(style.Palette.Text)).Style(style.Grow(1), style.Justify(style.Start)).Tooltip("Go to it").
-					OnClick(app.do(func() { app.goTo(target) }))
+					OnClick(func() { app.goTo(target) })
 			} else {
 				ui.Text(anchor.Label()).Style(style.FontWeight(style.Bold), style.SingleLine(true), style.Shrink(1), style.Grow(1))
 			}
@@ -37,7 +37,7 @@ func (app *app) threadPanel(thread *review.Thread) {
 		}
 		ui.ScrollView().Style(style.Grow(1), style.MinHeight(0), style.Width(style.Fill)).Children(func() {
 			ui.Column().Style(style.Gap(space(3)), style.Padding(space(3))).Children(func() {
-				entries := live(app, func() []threadEntry { return app.threadEntries(id) })
+				entries := func() []threadEntry { return app.threadEntries(id) }
 				ui.Show(func() bool { return len(entries()) == 0 }, func() {
 					ui.Text("Write a comment for the coding agent, or ask the review agent a question. Each thread is a separate conversation.").Style(style.TextColor(style.Palette.TextMuted))
 				})
@@ -109,22 +109,22 @@ func (app *app) threadEntry(id string, entry threadEntry) {
 
 // activityOf is what the run of the target does now.
 func (app *app) activityOf(target string) func() string {
-	return live(app, func() string {
+	return func() string {
 		if run := app.runner.run(app.rev.Get(), target); run != nil {
 			return run.activity.Get()
 		}
 		return ""
-	})
+	}
 }
 
 // streamedText shows the text the run of the target wrote so far.
 func (app *app) streamedText(target string) {
-	text := live(app, func() string {
+	text := func() string {
 		if run := app.runner.run(app.rev.Get(), target); run != nil {
 			return run.text.Get()
 		}
 		return ""
-	})
+	}
 	ui.Show(func() bool { return text() != "" }, func() { markdown.Stream(text, false, app.md.Peek()) })
 }
 
@@ -134,12 +134,12 @@ func (app *app) closeThread() {
 }
 
 func (app *app) threadComposer(id string) {
-	placeholder := live(app, func() string {
+	placeholder := func() string {
 		if th := app.rev.Get().Thread(id); th != nil && len(th.Messages) > 0 {
 			return "Reply"
 		}
 		return "Comment, or question for the agent"
-	})
+	}
 	send := func(text string) bool {
 		if app.busy(id) {
 			return false
@@ -150,11 +150,11 @@ func (app *app) threadComposer(id string) {
 	app.composer(id, placeholder, send, func(draft *ui.Signal[string], submit func()) {
 		empty := func() bool { return strings.TrimSpace(draft.Get()) == "" }
 		app.cmdButton("stop-thread", id, "Stop")
-		ui.Button("Comment").Disabled(empty).Tooltip("Add to the feedback without asking the agent").OnClick(app.do(func() {
+		ui.Button("Comment").Disabled(empty).Tooltip("Add to the feedback without asking the agent").OnClick(func() {
 			app.comment(app.rev.Get().Thread(id), draft.Peek())
 			draft.Set("")
-		}))
-		ui.PrimaryButton("Ask agent").Disabled(live(app, func() bool { return empty() || app.busy(id) })).
+		})
+		ui.PrimaryButton("Ask agent").Disabled(func() bool { return empty() || app.busy(id) }).
 			Tooltip("Send to the review agent (" + app.platform.keyLabel("CmdOrCtrl+Enter") + ")").OnClick(submit)
 	})
 }
@@ -167,7 +167,7 @@ func (app *app) threadsPage() {
 			pageTitle("Comments").Style(style.Margin(space(4), 0, 0, 0))
 			written := func(th *review.Thread) bool { return len(th.Messages) > 0 }
 			app.threadRows(written)
-			ui.Show(live(app, func() bool { return !slices.ContainsFunc(app.rev.Get().Threads, written) }), func() {
+			ui.Show(func() bool { return !slices.ContainsFunc(app.rev.Get().Threads, written) }, func() {
 				ui.Text("No comments yet. Click + next to a line in a diff, select line numbers, or use Discuss on the overview.").Style(style.TextColor(style.Palette.TextMuted))
 			})
 		})
@@ -181,7 +181,7 @@ type threadItem struct {
 
 // threadRows lists the threads of the review that keep reports.
 func (app *app) threadRows(keep func(*review.Thread) bool) {
-	items := live(app, func() []threadItem {
+	items := func() []threadItem {
 		var items []threadItem
 		for _, th := range app.rev.Get().Threads {
 			if keep(th) {
@@ -189,17 +189,17 @@ func (app *app) threadRows(keep func(*review.Thread) bool) {
 			}
 		}
 		return items
-	})
+	}
 	ui.For(items, func(item threadItem) string { return item.id }, func(item threadItem) {
 		linkCard().ContextMenu(func(m *ui.Menu) {
 			app.cmdMenu(m, item.id, "resolve-thread", "reopen-thread", "include-thread", "exclude-thread",
 				"", "stop-thread", "thread-log", "", "delete-thread")
-		}).OnClick(app.do(func() {
+		}).OnClick(func() {
 			app.openThread(item.id)
 			if item.file != "" {
 				app.goTo(page{kindFile, item.file})
 			}
-		})).Children(func() {
+		}).Children(func() {
 			anchorLabel(item.label)
 			ui.Text(item.text).Style(style.MaxLines(2))
 			ui.Row().Style(style.Gap(space(2)), style.Align(style.Center)).Children(func() {

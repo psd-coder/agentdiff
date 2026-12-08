@@ -73,5 +73,4 @@ func (app *app) followLink(dest string) {
 		}
 		return
 	}
-	app.changed()
 }

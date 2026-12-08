@@ -42,7 +42,7 @@ func (app *app) paletteCommands() []*command {
 }
 
 func (app *app) paletteModal() {
-	uicommand.Palette(app.palette, live(app, app.paletteItems), app.runFromPalette)
+	uicommand.Palette(app.palette, app.paletteItems, app.runFromPalette)
 }
 
 func (app *app) paletteItems() []uicommand.Item {

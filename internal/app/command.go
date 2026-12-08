@@ -278,7 +278,6 @@ func (app *app) runHere(id string) {
 		app.palette.Open.Set(false)
 	}
 	cm.run(target)
-	app.changed()
 }
 
 // closeOverlays closes the dialogs and lists over the window, but the one
@@ -309,7 +308,7 @@ func (app *app) menuCommand(id string) {
 
 // menuItem adds the item label to the context menu, which runs fn.
 func (app *app) menuItem(menu *ui.Menu, label string, fn func()) {
-	menu.Item(label).OnClick(app.do(fn))
+	menu.Item(label).OnClick(fn)
 }
 
 // moreButton is the borderless button that opens a menu of the commands
@@ -317,7 +316,7 @@ func (app *app) menuItem(menu *ui.Menu, label string, fn func()) {
 // one of them applies, because an empty menu does not open.
 func (app *app) moreButton(target string, ids ...string) {
 	applies := func(id string) bool { return id != "" && app.applies(app.cmd(id), target) }
-	ui.Show(live(app, func() bool { return slices.ContainsFunc(ids, applies) }), func() {
+	ui.Show(func() bool { return slices.ContainsFunc(ids, applies) }, func() {
 		ghostButton().Style(style.Radius(radiusControl), style.TextColor(style.Palette.TextMuted)).Label("More").Tooltip("More").
 			Menu(func(menu *ui.Menu) { app.cmdMenu(menu, target, ids...) }).
 			Children(func() { ui.Icon(moreIcon).Style(style.FontSize(iconMore)) })
@@ -391,7 +390,6 @@ func (app *app) runOn(id, target string) {
 	if cm := app.cmd(id); app.applies(cm, target) {
 		cm.run(target)
 	}
-	app.changed()
 }
 
 // cmdButton shows the command as a button acting on target, labeled
@@ -407,16 +405,16 @@ func (app *app) cmdPrimaryButton(id, target, label string) {
 
 func (app *app) cmdButtonBase(id, target string, button func() ui.Element) {
 	cm := app.cmd(id)
-	ui.Show(live(app, func() bool { return app.applies(cm, target) }), func() {
-		button().Key(id + target).Tooltip(live(app, func() string { return app.tooltip(cm) })).OnClick(func() { app.runOn(id, target) })
+	ui.Show(func() bool { return app.applies(cm, target) }, func() {
+		button().Key(id + target).Tooltip(func() string { return app.tooltip(cm) }).OnClick(func() { app.runOn(id, target) })
 	})
 }
 
 // cmdCheckbox shows the commands on and off, a pair of which one applies
 // at a time, as a checkbox on target: checked while off applies.
 func (app *app) cmdCheckbox(on, off, target, label string) ui.Element {
-	checked := bound(app, func() bool { return app.applies(app.cmd(off), target) })
-	tip := live(app, func() string { return app.keyTips([]string{on, off}, []string{app.cmd(on).title, app.cmd(off).title}) })
+	checked := bound(func() bool { return app.applies(app.cmd(off), target) })
+	tip := func() string { return app.keyTips([]string{on, off}, []string{app.cmd(on).title, app.cmd(off).title}) }
 	return ui.Checkbox(checked, label).Key(on + target).Tooltip(tip).OnChange(func() {
 		id := off
 		if checked.Peek() {
@@ -429,10 +427,10 @@ func (app *app) cmdCheckbox(on, off, target, label string) ui.Element {
 // cmdSegmented shows commands, of which all but the one in effect apply,
 // as a segmented control.
 func (app *app) cmdSegmented(ids []string, labels ...string) ui.Element {
-	chosen := bound(app, func() int {
+	chosen := bound(func() int {
 		return max(0, slices.IndexFunc(ids, func(id string) bool { return !app.applies(app.cmd(id), "") }))
 	})
-	tip := live(app, func() string { return app.keyTips(ids, labels) })
+	tip := func() string { return app.keyTips(ids, labels) }
 	return ui.Segmented(chosen, labels...).Tooltip(tip).OnChange(func() { app.runOn(ids[chosen.Peek()], "") })
 }
 

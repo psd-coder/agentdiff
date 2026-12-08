@@ -72,7 +72,6 @@ func TestRegenerateKeepsTheEarlierVersion(t *testing.T) {
 		t.Errorf("Go deeper on v1 resumes %q (fork %v), want a fork of v1", req.ResumeID, req.Fork)
 	}
 	app.goTo(page{kindOverview, first.ID})
-	app.changed()
 	tt.Frame()
 	// The sidebar item comes before the title of the page.
 	if err := tt.Click("Overview"); err != nil {
@@ -280,7 +279,6 @@ func TestOverviewLogShowsTheRunsOfTheVersion(t *testing.T) {
 	}
 
 	app.goTo(overview)
-	app.changed()
 	tt.Frame()
 	if err := tt.Click("More"); err != nil {
 		t.Fatal(err)

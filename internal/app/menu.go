@@ -104,14 +104,12 @@ func (app *app) menuIDs() map[string]bool {
 // keys handles the keys that stay out of the menu: Escape, which dialogs
 // and text fields also use, and the back and forward buttons of a mouse.
 func (app *app) keys() {
-	part(app, app.keyCommands, func(commands []keyCommand) {
-		for _, cm := range commands {
-			ui.Shortcut(cm.mods, cm.key, func() { app.runHere(cm.id) })
-		}
+	ui.For(app.keyCommands, func(cm keyCommand) string { return cm.id }, func(cm keyCommand) {
+		ui.Shortcut(cm.mods, cm.key, func() { app.runHere(cm.id) })
 	})
-	ui.Shortcut(0, ui.KeyEscape, app.do(app.escape))
-	ui.Shortcut(0, ui.KeyBack, app.do(app.goBack))
-	ui.Shortcut(0, ui.KeyForward, app.do(app.goForward))
+	ui.Shortcut(0, ui.KeyEscape, app.escape)
+	ui.Shortcut(0, ui.KeyBack, app.goBack)
+	ui.Shortcut(0, ui.KeyForward, app.goForward)
 }
 
 // escape closes the side panel on top: a thread or question, then the

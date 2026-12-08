@@ -32,7 +32,7 @@ func (app *app) staleBanner(version func() *review.Overview) {
 		}
 		return out
 	}
-	part(app, read, func(m stale) {
+	ui.DynamicOn(read, func(m stale) {
 		if m.text == "" {
 			return
 		}
@@ -51,7 +51,7 @@ func (app *app) staleBanner(version func() *review.Overview) {
 // repoPromptsNote names the prompt files of the repository that the runs
 // send in place of the prompts in the settings.
 func (app *app) repoPromptsNote() {
-	read := func() []string {
+	files := func() []string {
 		var files []string
 		for _, t := range review.Templates {
 			if _, ok := app.repoPrompts.Get()[t.Name]; ok {
@@ -60,27 +60,24 @@ func (app *app) repoPromptsNote() {
 		}
 		return files
 	}
-	part(app, read, func(files []string) {
-		if len(files) > 0 {
-			warningBox().Children(func() {
-				ui.Text("The agent runs use the prompts of this repository: " + strings.Join(files, ", ")).Selectable()
-			})
-		}
+	ui.Show(func() bool { return len(files()) > 0 }, func() {
+		warningBox().Children(func() {
+			ui.Text(func() string {
+				return "The agent runs use the prompts of this repository: " + strings.Join(files(), ", ")
+			}).Selectable()
+		})
 	})
 }
 
 // promptBanner warns about the prompt files of the repository that the
 // runs leave out.
 func (app *app) promptBanner() {
-	part(app, app.promptProblems.Get, func(problems []string) {
-		if len(problems) == 0 {
-			return
-		}
+	ui.Show(func() bool { return len(app.promptProblems.Get()) > 0 }, func() {
 		warningBox().Style(style.Gap(space(1.5))).Children(func() {
 			ui.Text("The agent runs use the prompts from the settings in place of these files of the repository:")
-			for _, p := range problems {
-				ui.Text(p).Style(style.FontSize(fontSmall)).Selectable()
-			}
+			ui.For(app.promptProblems, itself, func(problem string) {
+				ui.Text(problem).Style(style.FontSize(fontSmall)).Selectable()
+			})
 		})
 	})
 }
@@ -135,27 +132,24 @@ func (app *app) earlierItems() []earlierItem {
 // earlierList lists the archived reviews of the uncommitted changes.
 // Each one opens on its own page.
 func (app *app) earlierList() {
-	part(app, app.earlierItems, func(items []earlierItem) {
-		if len(items) == 0 {
-			return
-		}
+	ui.Show(func() bool { return len(app.earlierItems()) > 0 }, func() {
 		sectionHeading("Earlier reviews")
 		ui.Text("Reviews of uncommitted changes that are no longer in the working tree. A review comes back here by itself when its changes do.").
 			Style(style.FontSize(fontSmall), style.TextColor(style.Palette.TextMuted))
-		for _, item := range items {
+		ui.For(app.earlierItems, func(item earlierItem) string { return item.id }, func(item earlierItem) {
 			ui.Row().Style(
 				style.Gap(space(2)), style.Padding(0, space(2.5), 0, 0), style.Radius(radiusBox), style.BorderWidth(1), style.BorderColor(style.Palette.Border),
 				style.Align(style.Center), style.Hover(style.Background(style.Palette.SurfaceHover)),
 			).Children(func() {
 				ui.ButtonBase().Style(style.Grow(1), style.Shrink(1), style.Padding(space(2.5), space(3.5)), style.Gap(space(1)), style.Direction(style.Vertical), style.Align(style.Stretch)).
-					OnClick(app.do(func() { app.goTo(page{kindArchived, item.id}) })).
+					OnClick(func() { app.goTo(page{kindArchived, item.id}) }).
 					Children(func() {
 						ui.Text(item.title).Style(style.FontWeight(style.Bold), style.MaxLines(2))
 						caption(item.meta).Style(style.SingleLine(true))
 					})
 				app.cmdButton("delete-archived", item.id, "Delete")
 			})
-		}
+		})
 	})
 }
 
@@ -215,7 +209,7 @@ func (app *app) overviewPage(key string) {
 				ui.Spacer()
 				app.versionSwitcher(version)
 				// The id of an earlier version, "" for the latest.
-				part(app, func() string { return app.earlierVersionID(version()) }, func(id string) {
+				ui.DynamicOn(func() string { return app.earlierVersionID(version()) }, func(id string) {
 					if id == "" {
 						app.cmdButton("stop-overview", "", "Stop")
 						app.moreButton("", "regenerate-overview", "overview-log", "", "start-over")
@@ -231,20 +225,20 @@ func (app *app) overviewPage(key string) {
 			app.aheadBanner()
 			app.staleBanner(version)
 			app.promptBanner()
-			part(app, func() overviewBody { return app.overviewBody(version()) }, app.showOverview)
-			part(app, func() string { return app.overviewFailure(version()) }, func(err string) {
+			ui.DynamicOn(func() overviewBody { return app.overviewBody(version()) }, app.showOverview)
+			ui.DynamicOn(func() string { return app.overviewFailure(version()) }, func(err string) {
 				if err != "" {
 					failureBox(err)
 				}
 			})
-			ui.Show(live(app, func() bool { return len(app.loaded.Get().files) > 0 && !app.loader.firstLoad() }), func() {
+			ui.Show(func() bool { return len(app.loaded.Get().files) > 0 && !app.loader.firstLoad() }, func() {
 				app.groupCards()
-				ui.DynamicOn(live(app, func() string {
+				ui.DynamicOn(func() string {
 					if ov := version(); ov != nil {
 						return ov.ID
 					}
 					return ""
-				}), app.askWalk)
+				}, app.askWalk)
 				ui.Column().Style(style.Gap(space(1.5))).Children(func() {
 					// The questions about the whole change set from before
 					// the walkthrough answered them.
@@ -356,7 +350,7 @@ type versionChoice struct {
 // versionSwitcher picks a version of the overview to show, once there is
 // more than one.
 func (app *app) versionSwitcher(shown func() *review.Overview) {
-	read := func() versionChoice {
+	choice := func() versionChoice {
 		versions := app.rev.Get().Versions()
 		if len(versions) < 2 || shown() == nil {
 			return versionChoice{}
@@ -368,19 +362,23 @@ func (app *app) versionSwitcher(shown func() *review.Overview) {
 		}
 		return choice
 	}
-	part(app, read, func(choice versionChoice) {
-		if len(choice.labels) == 0 {
-			return
-		}
-		picked := ui.NewSignal(choice.labels[choice.picked])
-		popUp(picked, choice.labels).Label("Overview version").Style(
+	labels := func() []string { return choice().labels }
+	ui.Show(func() bool { return len(labels()) > 0 }, func() {
+		picked := bound(func() string {
+			if now := choice(); len(now.labels) > 0 {
+				return now.labels[now.picked]
+			}
+			return ""
+		})
+		popUp(picked, labels).Label("Overview version").Style(
 			style.FontSize(fontSmall), style.TextColor(style.Palette.TextMuted), style.Background(style.Transparent), style.BorderWidth(0),
 			style.Hover(style.Background(style.Palette.SurfaceHover)),
-		).OnChange(app.do(func() {
-			if index := slices.Index(choice.labels, picked.Peek()); index >= 0 {
-				app.goTo(choice.pages[index])
+		).OnChange(func() {
+			now := choice()
+			if index := slices.Index(now.labels, picked.Peek()); index >= 0 {
+				app.goTo(now.pages[index])
 			}
-		}))
+		})
 	})
 }
 
@@ -388,31 +386,28 @@ func (app *app) versionSwitcher(shown func() *review.Overview) {
 // walkthroughs the app still writes ahead, each with a Stop button.
 func (app *app) aheadBanner() {
 	type ahead struct{ id, text string }
-	read := func() []ahead {
+	versions := func() []ahead {
 		var out []ahead
 		for _, ov := range app.versionsAhead() {
 			out = append(out, ahead{ov.ID, fmt.Sprintf("Overview v%d still writes %s ahead.", ov.Version, plural(len(app.aheadOf(ov.ID)), "deeper walkthrough"))})
 		}
 		return out
 	}
-	part(app, read, func(versions []ahead) {
-		if len(versions) == 0 {
-			return
-		}
+	ui.Show(func() bool { return len(versions()) > 0 }, func() {
 		warningBox().Style(style.Gap(space(2))).Children(func() {
-			for _, v := range versions {
+			ui.For(versions, func(v ahead) string { return v.id }, func(v ahead) {
 				ui.Row().Style(style.Gap(space(2.5)), style.Align(style.Center)).Children(func() {
 					ui.Text(v.text).Style(style.Grow(1), style.Shrink(1))
 					app.cmdButton("stop-ahead", v.id, "Stop")
 				})
-			}
+			})
 		})
 	})
 }
 
 // commitMessage shows the subject and the body of the commit under review.
 func (app *app) commitMessage() {
-	part(app, func() *gitx.Commit { return app.loaded.Get().commit }, func(cm *gitx.Commit) {
+	ui.DynamicOn(func() *gitx.Commit { return app.loaded.Get().commit }, func(cm *gitx.Commit) {
 		if cm == nil {
 			return
 		}
@@ -443,7 +438,7 @@ func (app *app) changeTotals() changeTotals {
 }
 
 func (app *app) summaryLine() {
-	part(app, app.changeTotals, func(totals changeTotals) {
+	ui.DynamicOn(app.changeTotals, func(totals changeTotals) {
 		if totals.files == 0 {
 			return
 		}
@@ -469,7 +464,7 @@ func (app *app) overviewIntro(agentName string) {
 func (app *app) streamingOverview() {
 	activity := app.activityOf(store.TargetOverview)
 	activityLine(func() string { return cmp.Or(activity(), "Writing…") })
-	prose := live(app, func() string {
+	prose := func() string {
 		run := app.runner.run(app.rev.Get(), store.TargetOverview)
 		if run == nil {
 			return ""
@@ -478,7 +473,7 @@ func (app *app) streamingOverview() {
 			return ""
 		}
 		return run.text.Get()
-	})
+	}
 	ui.Show(func() bool { return prose() != "" }, func() {
 		ui.Column().Children(func() { markdown.Stream(prose, false, app.md.Peek()) })
 	})
@@ -518,7 +513,7 @@ func (app *app) discussItem(menu *ui.Menu, title, body string) {
 
 func (app *app) sectionThreads(title, body string) {
 	type link struct{ id, label string }
-	read := func() []link {
+	links := func() []link {
 		var links []link
 		for _, th := range app.rev.Get().ThreadsOnSection(title) {
 			label := "Thread"
@@ -531,12 +526,10 @@ func (app *app) sectionThreads(title, body string) {
 		}
 		return links
 	}
-	part(app, read, func(links []link) {
-		for _, l := range links {
-			ui.Button(l.label).Key("t-" + l.id).Tooltip("Open the thread").OnClick(app.do(func() { app.openThread(l.id) }))
-		}
+	ui.For(links, func(l link) string { return l.id }, func(l link) {
+		ui.Button(l.label).Key("t-" + l.id).Tooltip("Open the thread").OnClick(func() { app.openThread(l.id) })
 	})
-	ui.Button("Discuss").Key("discuss-" + title).Tooltip("Start a thread about this part").OnClick(app.do(func() { app.discussPart(title, body) }))
+	ui.Button("Discuss").Key("discuss-" + title).Tooltip("Start a thread about this part").OnClick(func() { app.discussPart(title, body) })
 }
 
 // groupCard is a group of files on the overview page.
@@ -547,13 +540,13 @@ type groupCard struct {
 
 // groupCards lists the groups of files in the order to review them.
 func (app *app) groupCards() {
-	ui.Show(live(app, func() bool { return len(app.groups()) > 0 }), func() {
-		sectionHeading(live(app, func() string {
+	ui.Show(func() bool { return len(app.groups()) > 0 }, func() {
+		sectionHeading(func() string {
 			if app.rev.Get().Overview != nil && len(app.rev.Get().Overview.Groups) > 0 {
 				return "Review order"
 			}
 			return "Files by directory"
-		}))
+		})
 	})
 	cards := func() []groupCard {
 		threads := app.rev.Get().ThreadCounts()
@@ -567,13 +560,13 @@ func (app *app) groupCards() {
 		}
 		return cards
 	}
-	ui.For(live(app, cards), func(card groupCard) string { return card.id }, func(card groupCard) {
+	ui.For(cards, func(card groupCard) string { return card.id }, func(card groupCard) {
 		outlineCard().Group().Style(style.Gap(space(1.5))).Children(func() {
 			ui.Row().Style(style.Gap(space(2)), style.Align(style.Center)).Children(func() {
 				ui.Text(card.title).Style(style.FontWeight(style.Bold), style.Grow(1))
 				// Shown while the pointer is over the card, or the focus in
 				// it; hidden, it keeps its room and its stop of Tab.
-				ui.Button("Review group").OnClick(app.do(func() { app.goTo(page{kindGroup, card.id}) })).
+				ui.Button("Review group").OnClick(func() { app.goTo(page{kindGroup, card.id}) }).
 					Style(style.Opacity(0), style.GroupHover(style.Opacity(1)), style.GroupFocusWithin(style.Opacity(1)))
 			})
 			if card.summary != "" {
@@ -586,7 +579,7 @@ func (app *app) groupCards() {
 						mark = "✓"
 					}
 					ui.Text(mark).Style(style.Width(14), style.TextColor(style.Palette.Success))
-					textLink(f.path, style.Font(monoFont), style.FontSize(fontSmall)).OnClick(app.do(func() { app.goTo(page{kindFile, f.path}) }))
+					textLink(f.path, style.Font(monoFont), style.FontSize(fontSmall)).OnClick(func() { app.goTo(page{kindFile, f.path}) })
 					diffStat(f.additions, f.deletions).Style(style.FontSize(fontTiny))
 				})
 			}
