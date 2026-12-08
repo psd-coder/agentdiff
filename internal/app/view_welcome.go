@@ -121,12 +121,12 @@ func (app *app) welcomeView() {
 			ui.Text("Review what your coding agent changed: an explanation first, then the diff, grouped, with comments you send back.").
 				Style(style.TextColor(style.Palette.TextMuted), style.MaxWidth(340), style.TextAlign(style.Center), style.Margin(space(2), 0, 0, 0))
 			ui.PrimaryButton("Open repository…").Style(style.Margin(space(4), 0, 0, 0)).Tooltip(app.keyTip("Open a repository", "open-repo")).OnClick(app.chooseRepo)
-			problem(func() string { return app.repoErr })
+			problem(app.repoErr.Get)
 			problem(func() string {
-				if app.saveErr == "" {
+				if app.saveErr.Get() == "" {
 					return ""
 				}
-				return "Could not save the settings: " + app.saveErr
+				return "Could not save the settings: " + app.saveErr.Get()
 			})
 		})
 		top := space(2.5)

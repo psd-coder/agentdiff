@@ -63,23 +63,23 @@ func TestRegenerateKeepsTheEarlierVersion(t *testing.T) {
 	}
 	tt.Frame()
 	snapshot(t, tt, "overview-earlier-version")
-	if app.nav.page != (page{kindOverview, first.ID}) || !tt.HasText("First summary.") || !tt.HasText("Deeper ›") {
-		t.Fatalf("page %q shows %q", app.nav.page.String(), tt.Texts())
+	if app.page() != (page{kindOverview, first.ID}) || !tt.HasText("First summary.") || !tt.HasText("Deeper ›") {
+		t.Fatalf("page %q shows %q", app.page().String(), tt.Texts())
 	}
 
 	app.deeper(first.ID, first.Walk.Steps[1].ID)
 	if req := fake.last(); req.ResumeID != "v1" || !req.Fork {
 		t.Errorf("Go deeper on v1 resumes %q (fork %v), want a fork of v1", req.ResumeID, req.Fork)
 	}
-	app.nav.goTo(page{kindOverview, first.ID})
+	app.goTo(page{kindOverview, first.ID})
 	app.changed()
 	tt.Frame()
 	// The sidebar item comes before the title of the page.
 	if err := tt.Click("Overview"); err != nil {
 		t.Fatal(err)
 	}
-	if app.nav.page != overview {
-		t.Errorf("Overview in the sidebar on v1 opens %q", app.nav.page.String())
+	if app.page() != overview {
+		t.Errorf("Overview in the sidebar on v1 opens %q", app.page().String())
 	}
 	if got := app.targetLabel(first.ID, first.Walk.Steps[0].ID); got != "Overview v1 › Keys" {
 		t.Errorf("a question on a step of v1 is about %q", got)
@@ -101,7 +101,7 @@ func TestDeleteVersion(t *testing.T) {
 	kept := app.rev.AddWalk(second.ID, second.Walk.Steps[0].ID, "")
 	thread := app.rev.AddThread(review.Anchor{Kind: review.AnchorGeneral})
 
-	app.nav.goTo(page{kindOverview, first.ID})
+	app.goTo(page{kindOverview, first.ID})
 	if app.applies(app.cmd("delete-overview-version"), second.ID) {
 		t.Error("the latest version can be deleted")
 	}
@@ -119,8 +119,8 @@ func TestDeleteVersion(t *testing.T) {
 	if app.rev.Walk(kept.ID) == nil || app.rev.Thread(thread.ID) == nil || app.rev.Overview != second {
 		t.Error("deleting v1 took the latest version, its walk or a thread")
 	}
-	if app.nav.page != overview {
-		t.Errorf("page after the delete = %q", app.nav.page.String())
+	if app.page() != overview {
+		t.Errorf("page after the delete = %q", app.page().String())
 	}
 }
 
@@ -263,7 +263,7 @@ func TestOverviewLogShowsTheRunsOfTheVersion(t *testing.T) {
 	}
 	started := func(i int) string { return runs[i].info.Started.Format("15:04:05.000000") }
 
-	app.nav.goTo(page{kindOverview, first.ID})
+	app.goTo(page{kindOverview, first.ID})
 	tt := ui.NewTester(app.view, 1300, 1000)
 	if err := tt.Click("More"); err != nil {
 		t.Fatal(err)
@@ -279,7 +279,7 @@ func TestOverviewLogShowsTheRunsOfTheVersion(t *testing.T) {
 		t.Errorf("the log does not name v1: %q", tt.Texts())
 	}
 
-	app.nav.goTo(overview)
+	app.goTo(overview)
 	app.changed()
 	tt.Frame()
 	if err := tt.Click("More"); err != nil {

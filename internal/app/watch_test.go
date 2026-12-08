@@ -68,7 +68,7 @@ func newWatchedApp(t *testing.T, dir string) (*app, *[]*fakeWatch) {
 	}
 	app.openRepo(dir)
 	if app.repo == nil {
-		t.Fatalf("open: %s", app.repoErr)
+		t.Fatalf("open: %s", app.repoErr.Get())
 	}
 	t.Cleanup(app.unwatch)
 	drain(app)
@@ -188,20 +188,20 @@ func TestWatchRereadsRepoPrompts(t *testing.T) {
 	write(t, dir, ".agentdiff/prompts/overview.md", "Risks only.\n{{format}}\n{{files}}\n")
 	tree.emit("api")
 	drain(app)
-	if app.repoPrompts.Has(review.PromptOverview) {
+	if app.repoPrompts.Get().Has(review.PromptOverview) {
 		t.Fatal("read the prompts again for a change in api")
 	}
 	tree.emit(".")
 	drain(app)
-	if app.repoPrompts[review.PromptOverview] != "Risks only.\n{{format}}\n{{files}}\n" {
-		t.Fatalf("prompts after a new file in an ignored folder: %q", app.repoPrompts)
+	if app.repoPrompts.Get()[review.PromptOverview] != "Risks only.\n{{format}}\n{{files}}\n" {
+		t.Fatalf("prompts after a new file in an ignored folder: %q", app.repoPrompts.Get())
 	}
 
 	write(t, dir, ".agentdiff/prompts/overview.md", "Risks only.\n")
 	tree.emit(".agentdiff/prompts")
 	drain(app)
-	if app.repoPrompts.Has(review.PromptOverview) || len(app.promptProblems) != 1 {
-		t.Fatalf("prompts after the file broke: %q, problems %q", app.repoPrompts, app.promptProblems)
+	if app.repoPrompts.Get().Has(review.PromptOverview) || len(app.promptProblems.Get()) != 1 {
+		t.Fatalf("prompts after the file broke: %q, problems %q", app.repoPrompts.Get(), app.promptProblems.Get())
 	}
 
 	write(t, dir, ".agentdiff/prompts/overview.md", "Risks only.\n{{format}}\n{{files}}\n")
@@ -212,7 +212,7 @@ func TestWatchRereadsRepoPrompts(t *testing.T) {
 	}
 	tree.emit(".agentdiff")
 	drain(app)
-	if app.repoPrompts.Has(review.PromptOverview) {
-		t.Errorf("prompts after the folder went away: %q", app.repoPrompts)
+	if app.repoPrompts.Get().Has(review.PromptOverview) {
+		t.Errorf("prompts after the folder went away: %q", app.repoPrompts.Get())
 	}
 }

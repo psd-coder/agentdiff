@@ -264,7 +264,8 @@ func (app *app) closeSettings() {
 
 // settingsClosed forgets the settings once their window closed.
 func (app *app) settingsClosed() {
-	app.settings, app.settingsWin, app.recording = nil, nil, ""
+	app.settings, app.settingsWin = nil, nil
+	app.recording.Set("")
 	app.settingsShown = false
 }
 

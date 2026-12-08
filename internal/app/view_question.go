@@ -19,21 +19,21 @@ type askTarget struct {
 
 func (app *app) openQuestion(id string) {
 	app.closeEmptyThread("")
-	app.panel = panelQuestion(id)
+	app.panel.Set(panelQuestion(id))
 }
 
 // askAbout opens the side panel for a new question about a step.
 func (app *app) askAbout(parent, stepID string) {
 	app.closeEmptyThread("")
-	app.panel = panelAsk{parent, stepID}
+	app.panel.Set(panelAsk{parent, stepID})
 }
 
 // closeQuestion closes the side panel while it shows a question or asks
 // one.
 func (app *app) closeQuestion() {
-	switch app.panel.(type) {
+	switch app.panel.Get().(type) {
 	case panelQuestion, panelAsk:
-		app.panel = nil
+		app.panel.Set(nil)
 	}
 }
 
@@ -89,12 +89,9 @@ func (app *app) targetLabel(parent, stepID string) string {
 	return label
 }
 
-func (app *app) questionPanel() {
-	id := app.questionID()
-	target := app.asking()
-	if walk := app.rev.Walk(id); walk != nil {
-		target = &askTarget{walk.Parent, walk.StepID}
-	}
+// questionPanel shows the conversation of the question walk id about
+// target, or asks a new question for "".
+func (app *app) questionPanel(id string, target askTarget) {
 	title := live(app, func() string {
 		if walk := app.rev.Walk(id); walk != nil {
 			return app.rev.WalkTitle(walk)
@@ -115,7 +112,7 @@ func (app *app) questionPanel() {
 		ui.ScrollView().TrackScroll(app.scrollOf("question:"+id)).Style(style.Grow(1), style.MinHeight(0), style.Width(style.Fill)).Children(func() {
 			ui.Column().Style(style.Gap(space(3.5)), style.Padding(space(3))).Children(func() {
 				if id == "" {
-					app.earlierQuestions(*target)
+					app.earlierQuestions(target)
 					return
 				}
 				ui.For(live(app, func() []turnItem { return app.turnItems(id) }), func(item turnItem) int { return item.index }, func(item turnItem) {
@@ -133,7 +130,7 @@ func (app *app) questionPanel() {
 				})
 			})
 		})
-		app.questionComposer(id, *target)
+		app.questionComposer(id, target)
 		if id != "" {
 			panelFooter().Children(func() {
 				smallCaption(live(app, func() string {

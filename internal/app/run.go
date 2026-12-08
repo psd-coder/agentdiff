@@ -118,7 +118,7 @@ func answer(result, streamed string) string {
 // screen at the moment the user confirms.
 func (app *app) regenerate(parent string) {
 	if parent == "" {
-		app.nav.goTo(overview)
+		app.goTo(overview)
 		app.generateOverview()
 		return
 	}
@@ -154,7 +154,7 @@ func (app *app) regenerate(parent string) {
 // steps.
 func (app *app) deeper(parent, stepID string) {
 	walk := app.rev.AddWalk(parent, stepID, "")
-	app.nav.goTo(page{kindWalk, walk.ID})
+	app.goTo(page{kindWalk, walk.ID})
 	app.runWalk(app.rev, walk)
 }
 
@@ -251,11 +251,11 @@ func (app *app) deleteWalk(walk *review.Walk) {
 	app.runner.stop(app.rev, gone...)
 	app.closeGoneQuestion()
 	switch {
-	case !app.pageGone(app.nav.page):
+	case !app.pageGone(app.page()):
 	case app.rev.Walk(walk.Parent) != nil:
-		app.nav.replace(page{kindWalk, walk.Parent})
+		app.replacePage(page{kindWalk, walk.Parent})
 	default:
-		app.nav.replace(app.versionPage(app.rev.OverviewOf(walk.Parent)))
+		app.replacePage(app.versionPage(app.rev.OverviewOf(walk.Parent)))
 	}
 	app.leaveGone()
 	app.saveReview()

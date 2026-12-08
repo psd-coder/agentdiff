@@ -27,7 +27,7 @@ func (app *app) windowState() windowState {
 	if app.repo == nil {
 		return windowState{title: "AgentDiff", unseen: unseen}
 	}
-	edited := app.hasFeedback("") && app.feedback() != app.handedOver
+	edited := app.hasFeedback("") && app.feedback() != app.handedOver.Get()
 	return windowState{title: app.repo.Name() + " — " + app.scopeLabel(), folder: app.repo.Root, edited: edited, unseen: unseen}
 }
 
@@ -107,11 +107,11 @@ func Run(repo string, icon []byte) error {
 			Content:  ui.View(app.view),
 		})
 		app.win.OnFocus(func() { app.update(app.syncBranch) })
-		mygo.App.OnDidResignActive(func() { app.update(func() { app.inactive = true }) })
+		mygo.App.OnDidResignActive(func() { app.update(func() { app.inactive.Set(true) }) })
 		mygo.App.OnDidBecomeActive(func() {
 			// What the user sees now does not wait in Notification Center.
 			mygo.ClearNotifications()
-			app.update(func() { app.inactive = false })
+			app.update(func() { app.inactive.Set(false) })
 		})
 		opened = app
 		app.update(func() {

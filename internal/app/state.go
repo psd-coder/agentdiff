@@ -46,7 +46,7 @@ func part[Model any](app *app, read func() Model, render func(model Model)) {
 // bound is the signal of a control that shows a value of the state. The
 // control writes the user's choice to it, and an OnChange passes it on.
 func bound[Value comparable](app *app, read func() Value) *ui.Signal[Value] {
-	value := ui.NewSignal(read())
+	value := ui.NewSignal(ui.Untrack(read))
 	ui.Watch(live(app, read), func(now, _ Value) { value.Set(now) })
 	return value
 }

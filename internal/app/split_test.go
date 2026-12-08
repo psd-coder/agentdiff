@@ -10,7 +10,7 @@ import (
 // other file never showed.
 func TestDragDiffSplitOnAFilePage(t *testing.T) {
 	app := newTestApp(t)
-	app.nav.goTo(page{kindFile, "cache/cache.go"})
+	app.goTo(page{kindFile, "cache/cache.go"})
 	tt := ui.NewTester(app.view, 1300, 800)
 	tt.Frame()
 	divider := diffDividers(tt)[0]
@@ -20,7 +20,7 @@ func TestDragDiffSplitOnAFilePage(t *testing.T) {
 	if split < 35 || split > 45 {
 		t.Fatalf("saved split %v, want about 40", split)
 	}
-	app.nav.goTo(page{kindFile, "api/handler.go"})
+	app.goTo(page{kindFile, "api/handler.go"})
 	app.changed()
 	tt.Frame()
 	if got := diffDividers(tt)[0].X; got >= divider.X-50 {
@@ -44,7 +44,7 @@ func diffDividers(tt *ui.Tester) []ui.Rect {
 // diffs follow, also after a click in them, and the next start has it too.
 func TestDraggedDiffSplitIsKept(t *testing.T) {
 	app := newTestApp(t)
-	app.nav.goTo(page{kind: kindAll})
+	app.goTo(page{kind: kindAll})
 	tt := ui.NewTester(app.view, 1300, 800)
 	tt.Frame()
 	dividers := diffDividers(tt)
@@ -67,7 +67,7 @@ func TestDraggedDiffSplitIsKept(t *testing.T) {
 		}
 	}
 	again.openRepo(app.repo.Root)
-	again.nav.goTo(page{kindFile, "cache/cache.go"})
+	again.goTo(page{kindFile, "cache/cache.go"})
 	ui.NewTester(again.view, 1300, 800).Frame()
 	if got := again.diffs["cache/cache.go"].state.SplitPercent; got != again.cfg.DiffSplit {
 		t.Errorf("after a restart the diff splits at %v, want %v", got, again.cfg.DiffSplit)

@@ -230,7 +230,7 @@ type keyCommand struct {
 // keyCommands are the commands the menu bar does not hold that have keys.
 // There are none while a shortcut is being recorded.
 func (app *app) keyCommands() []keyCommand {
-	if app.recording != "" {
+	if app.recording.Get() != "" {
 		return nil
 	}
 	var out []keyCommand

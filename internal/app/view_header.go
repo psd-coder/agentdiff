@@ -28,11 +28,11 @@ func (app *app) toolbar() {
 	).DragWindow().Children(func() {
 		ui.Toolbar(func() {
 			app.toolButton("back", backIcon, "Back", func() string {
-				to, ok := app.nav.prev(app.pageGone)
+				to, ok := app.backPage()
 				return app.navTip("Back", to, ok)
 			}, nil)
 			app.toolButton("forward", forwardIcon, "Forward", func() string {
-				to, ok := app.nav.next(app.pageGone)
+				to, ok := app.forwardPage()
 				return app.navTip("Forward", to, ok)
 			}, nil)
 			app.projectPicker()

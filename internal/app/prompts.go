@@ -52,7 +52,8 @@ func readRepoPrompts(root string) (review.Prompts, []string) {
 // the files for the overview page.
 func (app *app) prompts(root string) review.Prompts {
 	repo, problems := readRepoPrompts(root)
-	app.repoPrompts, app.promptProblems = repo, problems
+	app.repoPrompts.Set(repo)
+	app.promptProblems.Set(problems)
 	out := maps.Clone(app.cfg.Prompts)
 	if out == nil {
 		out = review.Prompts{}
@@ -65,7 +66,7 @@ func (app *app) prompts(root string) review.Prompts {
 // a file of the repository, the settings or the default text.
 func (app *app) promptSource(name review.PromptName) review.PromptSource {
 	switch {
-	case app.repoPrompts.Has(name):
+	case app.repoPrompts.Get().Has(name):
 		return review.SourceRepo
 	case app.cfg.Prompts.Has(name):
 		return review.SourceSettings

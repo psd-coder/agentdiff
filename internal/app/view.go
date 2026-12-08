@@ -53,7 +53,7 @@ type sideKey struct{ panel, log bool }
 // it when one is open. The page keeps its elements as a panel opens and
 // closes, so it lies over the empty first pane of the split.
 func (app *app) content() {
-	side := live(app, func() sideKey { return sideKey{panel: app.threadOpen() || app.questionOpen(), log: app.logOpen} })
+	side := live(app, func() sideKey { return sideKey{panel: app.threadOpen() || app.questionOpen(), log: app.logOpen.Get()} })
 	open := func() bool { return side() != sideKey{} }
 	const divider = 1
 	ui.Box().Style(style.Grow(1), style.MinHeight(0), style.Width(style.Fill), style.Padding(0), style.When(open, style.PaddingRight(divider))).Children(func() {
@@ -96,12 +96,18 @@ type panelKey struct {
 }
 
 func (app *app) sidePanel() {
-	ui.DynamicOn(live(app, func() panelKey { return panelKey{app.rev, app.panel} }), func(panelKey) {
-		switch {
-		case app.threadOpen():
-			app.threadPanel()
-		case app.questionOpen():
-			app.questionPanel()
+	ui.DynamicOn(live(app, func() panelKey { return panelKey{app.rev, app.panel.Get()} }), func(key panelKey) {
+		switch panel := key.panel.(type) {
+		case panelThread:
+			if thread := key.rev.Thread(string(panel)); thread != nil {
+				app.threadPanel(thread)
+			}
+		case panelQuestion:
+			if walk := key.rev.Walk(string(panel)); walk != nil {
+				app.questionPanel(walk.ID, askTarget{walk.Parent, walk.StepID})
+			}
+		case panelAsk:
+			app.questionPanel("", askTarget(panel))
 		}
 	})
 }
@@ -439,7 +445,7 @@ func (app *app) scopeHeader() {
 // navSidebar is a sidebar whose items open pages. items makes its items
 // with end, which makes what follows the label of the item of a page.
 func (app *app) navSidebar(items func(end func(item page, fn func()))) ui.Element {
-	chosen := bound(app, func() string { return app.nav.page.String() })
+	chosen := bound(app, func() string { return app.page().String() })
 	focused := ui.NewSignal(false)
 	end := func(item page, fn func()) {
 		rowEnd(func() bool { return focused.Get() && chosen.Get() == item.String() }, fn)
@@ -448,7 +454,7 @@ func (app *app) navSidebar(items func(end func(item page, fn func()))) ui.Elemen
 	// The sidebar hears OnFocus itself, for the color of the chosen row.
 	ui.Watch(bar.Focused, func(in, _ bool) { focused.Set(in) })
 	return bar.Style(sidebarBackground()).
-		OnChange(app.do(func() { app.nav.goTo(parsePage(chosen.Peek())) }))
+		OnChange(app.do(func() { app.goTo(parsePage(chosen.Peek())) }))
 }
 
 func (app *app) reviewNav() {
@@ -508,7 +514,7 @@ func (app *app) walkItems() []walkItem {
 		}
 	}
 	top := ""
-	if ov := app.versionOn(app.nav.page); ov != nil {
+	if ov := app.versionOn(app.page()); ov != nil {
 		top = ov.ID
 	}
 	under(top, 1)
@@ -610,7 +616,7 @@ func (app *app) fileNav() {
 				ui.Box().Style(style.Height(space(1.5)), style.NoShrink(true))
 			}
 			app.groupNavItem(g, end)
-			ui.Show(live(app, func() bool { return !app.groupsFolded[g.id] }), files)
+			ui.Show(func() bool { return !app.groupsFolded.Has(g.id) }, files)
 		})
 		ui.Show(live(app, func() bool {
 			return len(app.files) > 0 && !slices.ContainsFunc(app.files, func(f gitx.FileChange) bool { return app.listed(f.Path) })
@@ -626,8 +632,7 @@ func (app *app) foldKey(ev ui.KeyEvent) bool {
 	if !ok || ev.Mods != 0 || ev.Key != ui.KeyLeft && ev.Key != ui.KeyRight {
 		return false
 	}
-	app.groupsFolded[id] = ev.Key == ui.KeyLeft
-	app.changed()
+	app.groupsFolded.Set(id, ev.Key == ui.KeyLeft)
 	return true
 }
 
@@ -635,20 +640,20 @@ func (app *app) foldKey(ev ui.KeyEvent) bool {
 // the group page, and its chevron shows and hides the group's files.
 func (app *app) groupNavItem(group groupItem, end func(page, func())) {
 	to := page{kindGroup, group.id}
-	open := live(app, func() bool { return !app.groupsFolded[group.id] })
-	label := live(app, func() string {
-		if app.groupsFolded[group.id] {
-			return "Show files"
+	open := func() bool { return !app.groupsFolded.Has(group.id) }
+	label := func() string {
+		if open() {
+			return "Hide files"
 		}
-		return "Hide files"
-	})
+		return "Show files"
+	}
 	ui.SidebarItem(to.String(), nil, group.title).Tooltip(group.title).Style(style.FontSize(fontSmall), style.FontWeight(style.Bold)).Expanded(open).
 		ContextMenu(func(m *ui.Menu) { app.cmdMenu(m, group.id, "mark-group-viewed", "mark-group-not-viewed") }).
 		Children(func() {
 			end(to, func() {
 				smallCaption(fmt.Sprint(group.files))
 				ghostButton().Style(style.Padding(space(0.5))).Label(label).Tooltip(label).
-					OnClick(app.do(func() { app.groupsFolded[group.id] = !app.groupsFolded[group.id] })).
+					OnClick(func() { app.groupsFolded.Toggle(group.id) }).
 					Children(func() { disclosureArrow(open) })
 			})
 		})
@@ -674,7 +679,7 @@ func (app *app) fileNavItem(file fileItem, end func(page, func())) ui.Element {
 	to := page{kindFile, file.path}
 	item := ui.SidebarItem(to.String(), nil, path.Base(file.path)).Tooltip(file.path).ContextMenu(func(m *ui.Menu) { app.fileMenu(m, file.path) })
 	if file.viewed {
-		item.Style(style.When(live(app, func() bool { return app.nav.page != to }), style.TextColor(style.Palette.TextMuted)))
+		item.Style(style.When(live(app, func() bool { return app.page() != to }), style.TextColor(style.Palette.TextMuted)))
 	}
 	marks := func() {
 		if file.threads > 0 {
@@ -713,7 +718,7 @@ type mainKey struct {
 
 func (app *app) main() {
 	ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
-		ui.DynamicOn(live(app, func() mainKey { return mainKey{app.rev, app.nav.page, app.loadErr} }), func(key mainKey) {
+		ui.DynamicOn(live(app, func() mainKey { return mainKey{app.rev, app.page(), app.loadErr} }), func(key mainKey) {
 			if key.loadErr != "" {
 				errorState("Could not read the changes", key.loadErr)
 				return
@@ -743,11 +748,10 @@ func (app *app) main() {
 // saveNotice says that the review or the settings could not be saved,
 // above every page, until a later save works.
 func (app *app) saveNotice() {
-	failed := live(app, func() string { return app.saveErr })
-	ui.Show(func() bool { return failed() != "" }, func() {
+	ui.Show(func() bool { return app.saveErr.Get() != "" }, func() {
 		ui.Column().Style(style.Gap(space(0.5)), style.Padding(space(2), space(3.5)), style.Background(style.Palette.Danger.Alpha(tintFill)), style.BorderColor(style.Palette.Danger), style.BorderWidth(0, 0, 1, 0)).Children(func() {
 			ui.Text("Could not save your changes. AgentDiff tries again on the next change.").Style(style.FontWeight(style.Bold))
-			caption(failed).Selectable()
+			caption(app.saveErr).Selectable()
 		})
 	})
 }

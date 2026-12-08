@@ -71,8 +71,8 @@ func TestCodeInAnAnswerOpensTheDiff(t *testing.T) {
 		t.Fatalf("links %q, want cache.go:6 alone", got)
 	}
 	tt.ClickAt(ui.Point{X: at.X + at.W/2, Y: at.Y + at.H/2})
-	if app.nav.page != (page{kindFile, "cache/cache.go"}) {
-		t.Fatalf("page = %q", app.nav.page.String())
+	if app.page() != (page{kindFile, "cache/cache.go"}) {
+		t.Fatalf("page = %q", app.page().String())
 	}
 	want := editor.DiffLineRange{Side: editor.DiffNew, Start: 5, End: 5}
 	if got, ok := app.diffs["cache/cache.go"].state.SelectedLines(); !ok || got != want {
@@ -91,8 +91,8 @@ func TestCodeLinkPastTheEnd(t *testing.T) {
 		app.followLink(link)
 		tt.Frame()
 		tt.Frame()
-		if app.nav.page.kind != kindFile {
-			t.Errorf("%s opened %q", link, app.nav.page.String())
+		if app.page().kind != kindFile {
+			t.Errorf("%s opened %q", link, app.page().String())
 		}
 	}
 }

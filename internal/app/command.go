@@ -93,7 +93,7 @@ func (app *app) commands() []*command {
 		{id: "close-question", title: "Close Question", tip: "Escape", target: app.targetQuestion, run: func(string) { app.closeQuestion() }},
 		{id: "question-page", title: "Open Question as Page", target: app.targetQuestionWalk, run: func(id string) {
 			app.closeQuestion()
-			app.nav.goTo(page{kindWalk, id})
+			app.goTo(page{kindWalk, id})
 		}},
 		{id: "question-log", title: "Show Log of the Question", target: app.targetQuestionWalk, run: func(id string) { app.showLog(id) }},
 		{id: "delete-question", title: "Delete Question", target: app.targetQuestionWalk, run: func(id string) {
@@ -117,14 +117,14 @@ func (app *app) commands() []*command {
 		{id: "copy-feedback", title: "Copy Feedback", target: app.targetFeedback, can: app.hasFeedback, run: func(_ string) {
 			text := app.feedback()
 			copyText(text, "Feedback copied")
-			app.handedOver = text
+			app.handedOver.Set(text)
 		}},
 		{id: "save-feedback", title: "Save Feedback to File…", target: app.targetFeedback, can: app.hasFeedback,
 			run: func(string) { app.saveFeedback() }},
 		{id: "copy-agent-prompt", title: "Copy Prompt for Agent", tip: "Copy a prompt that tells the agent to read the saved feedback", target: app.targetFeedback,
-			can: func(string) bool { return app.savedPath != "" },
+			can: func(string) bool { return app.savedPath.Get() != "" },
 			run: func(_ string) {
-				copyText(agentPrompt(app.savedPath), "Prompt copied")
+				copyText(agentPrompt(app.savedPath.Get()), "Prompt copied")
 			}},
 
 		{id: "explain", title: "Explain Changes", can: func(string) bool {
@@ -185,10 +185,10 @@ func (app *app) commands() []*command {
 			run: func(string) { app.setHideViewed(true) }},
 		{id: "show-viewed", title: "Show Viewed Files", can: func(string) bool { return app.cfg.HideViewed },
 			run: func(string) { app.setHideViewed(false) }},
-		{id: "close-log", title: "Close Agent Log", can: func(string) bool { return app.logOpen },
-			run: func(string) { app.logOpen = false }},
-		{id: "log-show-all", title: "Show All Runs in Agent Log", can: func(string) bool { return app.logOpen && app.logTarget != "" },
-			run: func(string) { app.logTarget = "" }},
+		{id: "close-log", title: "Close Agent Log", can: func(string) bool { return app.logOpen.Get() },
+			run: func(string) { app.logOpen.Set(false) }},
+		{id: "log-show-all", title: "Show All Runs in Agent Log", can: func(string) bool { return app.logOpen.Get() && app.logTarget.Get() != "" },
+			run: func(string) { app.logTarget.Set("") }},
 
 		// The menu bar's commands.
 		{id: "open-repo", title: "Open Repository…", keys: "CmdOrCtrl+O", anywhere: true, run: func(string) { app.chooseRepo() }},
@@ -200,14 +200,14 @@ func (app *app) commands() []*command {
 		{id: "settings", title: "Settings…", keys: "CmdOrCtrl+,", run: func(string) { app.openSettings() }},
 		{id: "focus-changes", title: "Focus Changes", keys: "CmdOrCtrl+Shift+C", run: func(string) { app.focusChanges() }},
 		{id: "focus-files", title: "Focus Files", keys: "CmdOrCtrl+Shift+F", run: func(string) { app.focusFiles() }},
-		{id: "focus-page", title: "Focus Page", keys: "CmdOrCtrl+0", run: func(string) { app.pageFocus = true }},
+		{id: "focus-page", title: "Focus Page", keys: "CmdOrCtrl+0", run: func(string) { app.pageFocus.Set(true) }},
 		{id: "palette", overlay: true, title: "Command Palette…", keys: "CmdOrCtrl+Shift+P", run: func(string) { app.palette.Open.Set(true) }},
 		{id: "agent-log", title: "Agent Log", keys: "CmdOrCtrl+L", tip: "Every call to the agent: command, prompt, tool calls, tokens",
 			run: func(string) { app.toggleLog() }},
 		{id: "back", title: "Back", keys: "CmdOrCtrl+[", run: func(string) { app.goBack() },
-			can: func(string) bool { _, ok := app.nav.prev(app.pageGone); return ok }},
+			can: func(string) bool { _, ok := app.backPage(); return ok }},
 		{id: "forward", title: "Forward", keys: "CmdOrCtrl+]", run: func(string) { app.goForward() },
-			can: func(string) bool { _, ok := app.nav.next(app.pageGone); return ok }},
+			can: func(string) bool { _, ok := app.forwardPage(); return ok }},
 		{id: "go-overview", title: "Overview", keys: "CmdOrCtrl+1", run: func(string) { app.openPage(overview) }},
 		{id: "go-all", title: "All Files Diff", keys: "CmdOrCtrl+2", run: func(string) { app.openPage(page{kind: kindAll}) }},
 		{id: "go-threads", title: "Questions & Comments", keys: "CmdOrCtrl+3", run: func(string) { app.openPage(page{kind: kindThreads}) }},
@@ -297,7 +297,7 @@ func (app *app) closeOverlays(keep string) {
 // menuCommand runs the command chosen in the menu bar.
 func (app *app) menuCommand(id string) {
 	app.update(func() {
-		if app.recording != "" {
+		if app.recording.Get() != "" {
 			// The menu bar takes its keys before the window sees them:
 			// they are the keys being recorded.
 			app.recordKeys(app.keymap().of(id))
@@ -458,24 +458,24 @@ func (app *app) focusFiles() {
 	}
 	for _, f := range app.fileOrder() {
 		if app.listed(f) {
-			app.nav.goTo(page{kindFile, f})
+			app.goTo(page{kindFile, f})
 			return
 		}
 	}
 }
 
 func (app *app) targetFile() (string, bool) {
-	current := app.nav.page
+	current := app.page()
 	return current.key, current.kind == kindFile && !app.pageGone(current)
 }
 
 func (app *app) targetGroup() (string, bool) {
-	current := app.nav.page
+	current := app.page()
 	return current.key, current.kind == kindGroup && !app.pageGone(current)
 }
 
 func (app *app) targetWalk() (string, bool) {
-	current := app.nav.page
+	current := app.page()
 	return current.key, current.kind == kindWalk && !app.pageGone(current)
 }
 
@@ -494,14 +494,14 @@ func (app *app) targetQuestionWalk() (string, bool) {
 	return id, open && app.rev.Walk(id) != nil
 }
 
-func (app *app) targetFeedback() (string, bool) { return "", app.nav.page.kind == kindFeedback }
+func (app *app) targetFeedback() (string, bool) { return "", app.page().kind == kindFeedback }
 
 func (app *app) targetAll() (string, bool) {
-	return "", app.nav.page.kind == kindAll && len(app.files) > 0
+	return "", app.page().kind == kindAll && len(app.files) > 0
 }
 
 func (app *app) targetArchived() (string, bool) {
-	current := app.nav.page
+	current := app.page()
 	return current.key, current.kind == kindArchived && !app.pageGone(current)
 }
 
@@ -565,7 +565,7 @@ func (app *app) setExcluded(id string, excluded bool) {
 func (app *app) deleteThread(id string) {
 	app.runner.stop(app.rev, id)
 	app.rev.DeleteThread(id)
-	app.panel = nil
+	app.panel.Set(nil)
 	app.saveReview()
 }
 

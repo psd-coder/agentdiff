@@ -189,12 +189,12 @@ func (app *app) cardList(rows func() []pageRow, other func(pageRow)) {
 // keepFoldedInView calls show as the card of the file folds. A card folded
 // under its pinned header would leave the page where its diff ended.
 func (app *app) keepFoldedInView(file string, show func()) {
-	open := !app.isFolded(file)
+	first := true
 	ui.Watch(live(app, func() bool { return app.isFolded(file) }), func(folded, _ bool) {
-		if folded && open {
+		if folded && !first {
 			show()
 		}
-		open = !folded
+		first = false
 	})
 }
 
@@ -249,7 +249,7 @@ func (app *app) fileHeader(diff *fileDiff, onPage bool) ui.Element {
 		} else {
 			app.foldButton(change.Path)
 			textLink(change.Path, style.Font(monoFont), style.FontWeight(style.Bold), style.TextColor(style.Palette.Text)).Tooltip("Open the file on its own page").
-				OnClick(app.do(func() { app.nav.goTo(page{kindFile, change.Path}) }))
+				OnClick(app.do(func() { app.goTo(page{kindFile, change.Path}) }))
 		}
 		ui.Badge(statusLabel(change))
 		diffStat(change.Additions, change.Deletions).Style(style.FontSize(fontSmall))
@@ -287,7 +287,7 @@ func (app *app) foldButton(file string) {
 	}
 	open := live(app, func() bool { return !app.isFolded(file) })
 	ghostButton().Expanded(open).Label(named("Fold", "Unfold")).Tooltip(named("Fold the diff", "Unfold the diff")).
-		OnClick(app.do(func() { app.folded[file] = !app.isFolded(file) })).
+		OnClick(app.do(func() { app.setFolded(file, !app.isFolded(file)) })).
 		Children(func() { disclosureArrow(open) })
 }
 
@@ -389,9 +389,9 @@ func (app *app) diffView(diff *fileDiff, unified, fit bool) {
 	}
 	view.Style(style.Grow(1), style.MinHeight(0))
 	app.takePageFocus(state.Focus)
-	ui.Watch(live(app, func() *reveal { return app.reveal }), func(request, _ *reveal) {
+	ui.Watch(app.reveal.Get, func(request, _ *reveal) {
 		if request != nil && request.file == file {
-			app.reveal = nil
+			app.reveal.Set(nil)
 			state.GoToHunk(request.hunk)
 		}
 	})

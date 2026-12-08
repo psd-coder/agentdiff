@@ -44,7 +44,7 @@ func runNotice(key runKey) (title, body string, ok bool) {
 // was in the background. A click on the notification brings the window to
 // the front on the target, when its review is still open.
 func (app *app) notifyEnd(key runKey, ahead bool) {
-	if ahead || !app.inactive || app.win == nil {
+	if ahead || !app.inactive.Get() || app.win == nil {
 		return
 	}
 	title, body, ok := runNotice(key)

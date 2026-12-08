@@ -35,8 +35,10 @@ func (app *app) newPromptForm() promptForm {
 		form.texts = append(form.texts, ui.NewSignal(text))
 	}
 	if app.repo != nil {
-		form.repo, app.promptProblems = readRepoPrompts(app.repo.Root)
-		app.repoPrompts = form.repo
+		repo, problems := readRepoPrompts(app.repo.Root)
+		form.repo = repo
+		app.repoPrompts.Set(repo)
+		app.promptProblems.Set(problems)
 	}
 	return form
 }

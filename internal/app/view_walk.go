@@ -102,7 +102,7 @@ func (app *app) stepCard(parent string, index int, step review.Step) {
 		part(app, func() stepLinks { return app.stepLinks(parent, step.ID) }, func(links stepLinks) {
 			ui.Row().Style(style.Gap(space(2)), style.Align(style.Center)).Children(func() {
 				if links.deeper != "" {
-					ui.Button("Deeper ›").Tooltip("Open the deeper walkthrough of this step").OnClick(app.do(func() { app.nav.goTo(page{kindWalk, links.deeper}) }))
+					ui.Button("Deeper ›").Tooltip("Open the deeper walkthrough of this step").OnClick(app.do(func() { app.goTo(page{kindWalk, links.deeper}) }))
 					ui.Show(live(app, func() bool { return app.busy(links.deeper) }), func() { smallSpinner() })
 				} else {
 					ui.PrimaryButton("Go deeper").Tooltip("A walkthrough of this step, one level closer to the code").OnClick(app.do(func() { app.deeper(parent, step.ID) }))
@@ -122,7 +122,7 @@ func (app *app) walkRow(id string) {
 		if app.rev.Walk(id).Question != "" {
 			app.openQuestion(id)
 		} else {
-			app.nav.goTo(page{kindWalk, id})
+			app.goTo(page{kindWalk, id})
 		}
 	})).Children(func() {
 		ui.Text("›").Style(style.TextColor(style.Palette.Accent))
@@ -411,9 +411,9 @@ func (app *app) openRef(ref review.Ref) {
 	if diff == nil || diff.state == nil {
 		return
 	}
-	app.nav.goTo(page{kindFile, ref.File})
+	app.goTo(page{kindFile, ref.File})
 	diff.state.SetSelectedLines(editor.DiffLineRange{Side: diffSide(ref.Side), Start: ref.Start - 1, End: ref.End - 1}, true)
-	app.reveal = &reveal{file: ref.File, hunk: nearestHunk(diff.state.Hunks(), ref)}
+	app.reveal.Set(&reveal{file: ref.File, hunk: nearestHunk(diff.state.Hunks(), ref)})
 }
 
 // nearestHunk is the hunk holding the reference's first line, or the
@@ -483,7 +483,7 @@ func (app *app) walkPage(id string) {
 			ui.Row().Style(style.Gap(space(1.5)), style.Align(style.Center), style.Wrap(true)).Children(func() {
 				part(app, func() []crumb { return app.crumbs(id) }, func(crumbs []crumb) {
 					for _, c := range crumbs {
-						textLink(excerpt(c.label, 40), style.FontSize(fontSmall)).Tooltip(c.label).OnClick(app.do(func() { app.nav.goTo(c.page) }))
+						textLink(excerpt(c.label, 40), style.FontSize(fontSmall)).Tooltip(c.label).OnClick(app.do(func() { app.goTo(c.page) }))
 						caption("›")
 					}
 				})
