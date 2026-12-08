@@ -201,7 +201,7 @@ func (app *app) commands() []*command {
 		{id: "focus-changes", title: "Focus Changes", keys: "CmdOrCtrl+Shift+C", run: func(string) { app.focusChanges() }},
 		{id: "focus-files", title: "Focus Files", keys: "CmdOrCtrl+Shift+F", run: func(string) { app.focusFiles() }},
 		{id: "focus-page", title: "Focus Page", keys: "CmdOrCtrl+0", run: func(string) { app.pageFocus.Set(true) }},
-		{id: "palette", overlay: true, title: "Command Palette…", keys: "CmdOrCtrl+Shift+P", run: func(string) { app.palette.Open.Set(true) }},
+		{id: "palette", overlay: true, title: "Command Palette…", keys: "CmdOrCtrl+Shift+P", run: func(string) { app.openPalette() }},
 		{id: "agent-log", title: "Agent Log", keys: "CmdOrCtrl+L", tip: "Every call to the agent: command, prompt, tool calls, tokens",
 			run: func(string) { app.toggleLog() }},
 		{id: "back", title: "Back", keys: "CmdOrCtrl+[", run: func(string) { app.goBack() },
@@ -275,7 +275,7 @@ func (app *app) runHere(id string) {
 	if cm.overlay {
 		app.closeOverlays(id)
 	} else {
-		app.palette.Open.Set(false)
+		app.paletteOpen.Set(false)
 	}
 	cm.run(target)
 }
@@ -284,7 +284,7 @@ func (app *app) runHere(id string) {
 // of the command keep, which toggles its own.
 func (app *app) closeOverlays(keep string) {
 	for id, open := range map[string]*ui.Signal[bool]{
-		"palette": app.palette.Open, "switch-project": app.projectsOpen, "switch-branch": app.branchesOpen,
+		"palette": app.paletteOpen, "switch-project": app.projectsOpen, "switch-branch": app.branchesOpen,
 		"shortcuts": app.shortcutsOpen, "compare": app.compareForm.open,
 	} {
 		if id != keep {

@@ -14,7 +14,6 @@ import (
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
-	uicommand "github.com/egoist/mygo/ui/command"
 	"github.com/egoist/mygo/ui/editor"
 	"github.com/egoist/mygo/ui/markdown"
 
@@ -154,12 +153,13 @@ type app struct {
 	focus         *ui.Signal[string]
 	shortcutsOpen *ui.Signal[bool]
 
-	cmdList  []*command
-	cmds     map[string]*command
-	inMenu   map[string]bool
-	km       *ui.Store[*keymap]
-	platform platform
-	palette  *uicommand.State
+	cmdList      []*command
+	cmds         map[string]*command
+	inMenu       map[string]bool
+	km           *ui.Store[*keymap]
+	platform     platform
+	paletteOpen  *ui.Signal[bool]
+	paletteQuery *ui.Signal[string]
 	// recording is the command whose shortcut the settings record.
 	recording  *ui.Signal[string]
 	keysFilter *ui.Signal[string]
@@ -319,12 +319,11 @@ func newApp(storage store.Store) *app {
 		branchQuery:    ui.NewSignal(""),
 		focus:          ui.NewSignal(""),
 		shortcutsOpen:  ui.NewSignal(false),
-		palette:        uicommand.NewState(),
+		paletteOpen:    ui.NewSignal(false),
+		paletteQuery:   ui.NewSignal(""),
 		keysFilter:     ui.NewSignal(""),
 		platform:       platformOf(runtime.GOOS),
 	}
-	app.palette.Width, app.palette.Height = 600, 384
-	app.palette.Label, app.palette.Placeholder, app.palette.EmptyText = "Command palette", "Type a command", "No commands match"
 	app.codeColors, app.md = app.codeTheme()
 	app.runner = newRunner(app.stream, app.saveReviewOf)
 	app.loader = newScopeLoader(app.reviews.Get(), app.async, app.update, app)

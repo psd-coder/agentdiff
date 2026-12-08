@@ -2536,7 +2536,7 @@ func TestCommandPalette(t *testing.T) {
 		walk(app.menu().Items())
 		tt.Frame()
 		tt.Frame()
-		if !app.palette.Open.Peek() {
+		if !app.paletteOpen.Peek() {
 			t.Fatal("palette closed")
 		}
 	}
@@ -2558,8 +2558,8 @@ func TestCommandPalette(t *testing.T) {
 	tt.Frame()
 	tt.Key(0, ui.KeyEnter)
 	tt.Frame()
-	if app.palette.Open.Peek() || !app.rev.Get().Viewed["api/handler.go"] {
-		t.Fatalf("open = %v, viewed = %v", app.palette.Open.Peek(), app.rev.Get().Viewed)
+	if app.paletteOpen.Peek() || !app.rev.Get().Viewed["api/handler.go"] {
+		t.Fatalf("open = %v, viewed = %v", app.paletteOpen.Peek(), app.rev.Get().Viewed)
 	}
 	if got := app.store.LoadConfig().RecentCommands; len(got) == 0 || got[0] != "mark-viewed" {
 		t.Errorf("recent = %q", got)
@@ -2573,8 +2573,8 @@ func TestCommandPalette(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if app.palette.Open.Peek() || !app.logOpen.Get() {
-		t.Fatalf("open = %v, log = %v", app.palette.Open.Peek(), app.logOpen.Get())
+	if app.paletteOpen.Peek() || !app.logOpen.Get() {
+		t.Fatalf("open = %v, log = %v", app.paletteOpen.Peek(), app.logOpen.Get())
 	}
 	open()
 	if got := titles(); got[0] != "Agent Log" {
@@ -2587,6 +2587,45 @@ func TestCommandPalette(t *testing.T) {
 	tt.Frame()
 	if !tt.Focused("Files") {
 		t.Error("Focus Files from the palette left the files sidebar without the focus")
+	}
+	// A title that holds the query comes before one with only its letters.
+	open()
+	tt.Type("set")
+	tt.Frame()
+	if got := titles(); len(got) < 2 || got[0] != "Settings…" {
+		t.Errorf("commands for set: %q", got)
+	}
+	tt.Key(0, ui.KeyEscape)
+	tt.Frame()
+	open()
+	tt.Type("hvf")
+	tt.Frame()
+	if got := titles(); !slices.Equal(got, []string{"Hide Viewed Files"}) {
+		t.Errorf("commands for hvf: %q", got)
+	}
+	tt.Key(0, ui.KeyEscape)
+	tt.Frame()
+	open()
+	tt.Type("fvh")
+	tt.Frame()
+	if !tt.HasText("No commands match") {
+		t.Errorf("commands for fvh: %q", titles())
+	}
+	tt.Key(0, ui.KeyEscape)
+	tt.Frame()
+	// Down chooses the next command.
+	app.usedCommand("agent-log")
+	open()
+	tt.Type("focus")
+	tt.Frame()
+	if got := titles(); len(got) < 2 || got[0] != "Focus Changes" || got[1] != "Focus Files" {
+		t.Fatalf("commands for focus: %q", got)
+	}
+	tt.Key(0, ui.KeyDown)
+	tt.Key(0, ui.KeyEnter)
+	tt.Frame()
+	if got := app.store.LoadConfig().RecentCommands; app.paletteOpen.Peek() || got[0] != "focus-files" {
+		t.Errorf("open = %v, recent = %q", app.paletteOpen.Peek(), got)
 	}
 	// The menu bar's commands do not count as used from the palette.
 	before := app.store.LoadConfig().RecentCommands
@@ -2605,8 +2644,8 @@ func TestCommandPalette(t *testing.T) {
 	// Escape closes the palette, and only it.
 	tt.Key(0, ui.KeyEscape)
 	tt.Frame()
-	if app.palette.Open.Peek() || !app.logOpen.Get() {
-		t.Errorf("Escape: open = %v, log = %v", app.palette.Open.Peek(), app.logOpen.Get())
+	if app.paletteOpen.Peek() || !app.logOpen.Get() {
+		t.Errorf("Escape: open = %v, log = %v", app.paletteOpen.Peek(), app.logOpen.Get())
 	}
 
 	app.goTo(overview)
@@ -2867,8 +2906,8 @@ func TestOverlaysCloseEachOther(t *testing.T) {
 
 	menu("palette")
 	menu("settings")
-	if app.palette.Open.Peek() || app.settings == nil {
-		t.Fatalf("palette %v, settings %v", app.palette.Open.Peek(), app.settings)
+	if app.paletteOpen.Peek() || app.settings == nil {
+		t.Fatalf("palette %v, settings %v", app.paletteOpen.Peek(), app.settings)
 	}
 	// The settings have their own window, which stays open.
 	menu("switch-project")
@@ -2887,7 +2926,7 @@ func TestOverlaysCloseEachOther(t *testing.T) {
 	// Every other command closes the palette too.
 	menu("palette")
 	menu("refresh")
-	if app.palette.Open.Peek() {
+	if app.paletteOpen.Peek() {
 		t.Error("Refresh left the palette open")
 	}
 }
