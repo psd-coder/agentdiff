@@ -80,7 +80,7 @@ func (app *app) logPanel() {
 		})
 		ui.ScrollView().Style(style.Grow(1), style.MinHeight(0), style.Width(style.Fill)).Children(func() {
 			ui.Column().Style(style.Gap(space(1.5)), style.Padding(space(2.5), space(3))).Children(func() {
-				ui.For(runs, func(run *logRun) *logRun { return run }, app.runView)
+				ui.For(runs, func(run *logRun) string { return run.info.ID }, app.runView)
 				ui.Show(func() bool { return len(runs()) == 0 }, func() {
 					ui.Text("No agent runs yet. Every overview and every question to the agent adds a run here, with the command, the prompt and all the agent's steps.").Style(style.TextColor(style.Palette.TextMuted))
 				})
