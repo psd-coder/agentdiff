@@ -7,6 +7,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/egoist/mygo/ui"
+
 	"github.com/psd-coder/agentdiff/internal/agent"
 	"github.com/psd-coder/agentdiff/internal/gitx"
 	"github.com/psd-coder/agentdiff/internal/review"
@@ -21,7 +23,7 @@ type logRun struct {
 	loaded  bool
 	loading bool
 	running bool
-	open    bool
+	open    *ui.Signal[bool]
 	err     string
 	end     agent.RunStatus
 }
@@ -29,13 +31,13 @@ type logRun struct {
 type logItem struct {
 	time time.Time
 	agent.LogItem
-	expanded bool
+	expanded *ui.Signal[bool]
 }
 
 func logItems(provider agent.Provider, entry agent.LogEntry) []logItem {
 	var items []logItem
 	for _, it := range agent.Summarize(provider, entry) {
-		items = append(items, logItem{time: entry.Time, LogItem: it})
+		items = append(items, logItem{time: entry.Time, LogItem: it, expanded: ui.NewSignal(false)})
 	}
 	return items
 }
@@ -127,22 +129,28 @@ func (logRun *logRun) text() string {
 // logsOf returns the runs of a review, newest first, reading the list
 // from the store the first time.
 func (app *app) logsOf(rev *review.Review) []*logRun {
-	if runs, ok := app.logs[rev]; ok {
+	if runs, ok := app.logs.Get()[rev]; ok {
 		return runs
 	}
 	var runs []*logRun
 	for _, info := range app.store.Runs(rev.Repo, rev.Scope) {
-		runs = append(runs, &logRun{info: info})
+		runs = append(runs, &logRun{info: info, open: ui.NewSignal(false)})
 	}
-	app.logs[rev] = runs
+	// Keeping what a view read is no change that the view has to show.
+	app.logs.Peek()[rev] = runs
 	return runs
+}
+
+// editLogs changes the run logs with fn.
+func (app *app) editLogs(fn func()) {
+	app.logs.Update(func(*map[*review.Review][]*logRun) { fn() })
 }
 
 func (app *app) loadRun(rev *review.Review, logRun *logRun) {
 	if logRun.loaded || logRun.loading {
 		return
 	}
-	logRun.loading = true
+	app.editLogs(func() { logRun.loading = true })
 	repo, scope, id, provider := rev.Repo, rev.Scope, logRun.info.ID, logRun.info.Agent
 	app.async(func() {
 		entries, err := app.store.ReadRun(repo, scope, id)
@@ -151,23 +159,22 @@ func (app *app) loadRun(rev *review.Review, logRun *logRun) {
 			items = append(items, logItems(provider, e)...)
 		}
 		app.update(func() {
-			logRun.loaded, logRun.loading = true, false
-			if usage := logRun.add(items); logRun.info.Usage == nil && usage != nil {
-				logRun.info.Usage = usage
-				fillCosts(app.logsOf(rev))
-			}
-			if err != nil {
-				logRun.err = err.Error()
-			}
+			app.editLogs(func() {
+				logRun.loaded, logRun.loading, logRun.err = true, false, errText(err)
+				if usage := logRun.add(items); logRun.info.Usage == nil && usage != nil {
+					logRun.info.Usage = usage
+					fillCosts(app.logsOf(rev))
+				}
+			})
 		})
 	})
 }
 
 // startRun adds a run to the log of a review in memory.
 func (app *app) startRun(rev *review.Review, info store.RunInfo) *logRun {
-	run := &logRun{info: info, loaded: true, running: true}
+	run := &logRun{info: info, loaded: true, running: true, open: ui.NewSignal(false)}
 	runs := append([]*logRun{run}, app.logsOf(rev)...)
-	app.logs[rev] = runs[:min(len(runs), store.MaxRuns)]
+	app.editLogs(func() { app.logs.Peek()[rev] = runs[:min(len(runs), store.MaxRuns)] })
 	return run
 }
 
@@ -210,7 +217,7 @@ func (app *app) createRunFile(rec *runRecorder, rev *review.Review, repo string,
 	rec.file.opened(writer)
 	app.update(func() {
 		if err != nil {
-			rec.run.err = err.Error()
+			app.editLogs(func() { rec.run.err = err.Error() })
 		}
 		if writer != nil && app.reviews.Obsolete(rev) {
 			app.async(func() {
@@ -227,9 +234,14 @@ func (app *app) createRunFile(rec *runRecorder, rev *review.Review, repo string,
 // was replaced.
 func (app *app) endRun(rec *runRecorder, rev *review.Review) {
 	run := rec.run
-	run.running = false
-	if usage := run.info.Usage; usage != nil && !app.reviews.Obsolete(rev) {
-		usage.CostUSD = runCost(app.logsOf(rev), run)
+	usage, keep := run.info.Usage, !app.reviews.Obsolete(rev)
+	app.editLogs(func() {
+		run.running = false
+		if usage != nil && keep {
+			usage.CostUSD = runCost(app.logsOf(rev), run)
+		}
+	})
+	if usage != nil && keep {
 		if err := app.store.SaveRunUsage(rev.Repo, rev.Scope, run.info.ID, *usage); err != nil {
 			log.Printf("run usage: %v", err)
 		}

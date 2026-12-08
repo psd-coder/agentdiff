@@ -157,18 +157,20 @@ func resumedRun(runs []*logRun, run *logRun) *logRun {
 
 func (app *app) runView(run *logRun) {
 	rev := app.rev
-	open := bound(app, func() bool { return run.open })
-	ui.Watch(open.Get, func(now, _ bool) {
-		run.open = now
-		if now && !run.loaded && !run.loading {
+	ui.Watch(run.open.Get, func(open, _ bool) {
+		if open {
 			app.loadRun(rev, run)
-			app.changed()
 		}
 	})
-	label := live(app, run.label)
-	fold := ui.CollapsibleBase(open)
+	// now is the run, which changes as the agent writes it.
+	now := func() *logRun {
+		app.logs.Get()
+		return run
+	}
+	label := func() string { return now().label() }
+	fold := ui.CollapsibleBase(run.open)
 	fold.Trigger.Label(label).Style(style.Gap(space(1.5)), style.Padding(space(1), 0), style.Align(style.Center)).Children(func() {
-		disclosureArrow(open)
+		disclosureArrow(run.open)
 		ui.Text(label).Style(style.SingleLine(true), style.Shrink(1))
 	})
 	fold.Panel(func(panel ui.Element) {
@@ -177,13 +179,13 @@ func (app *app) runView(run *logRun) {
 			caption(run.info.Note).Style(style.MaxLines(2))
 		}
 		app.noteLine(func() string {
-			if usage := run.info.Usage; usage != nil {
+			if usage := now().info.Usage; usage != nil {
 				return usage.String()
 			}
 			return ""
 		})
 		ui.Row().Style(style.Gap(space(2))).Children(func() {
-			ui.Button("Copy").Disabled(live(app, func() bool { return !run.loaded })).OnClick(func() {
+			ui.Button("Copy").Disabled(func() bool { return !now().loaded }).OnClick(func() {
 				copyText(run.text(), "Run log copied")
 			})
 			if app.win != nil {
@@ -191,47 +193,43 @@ func (app *app) runView(run *logRun) {
 				ui.Button("Show file").Tooltip(path).OnClick(func() { mygo.Shell.ShowItemInFolder(path) })
 			}
 		})
-		part(app, func() string { return run.err }, func(err string) {
+		ui.DynamicOn(func() string { return now().err }, func(err string) {
 			if err != "" {
 				errorText(err)
 			}
 		})
-		ui.Show(live(app, func() bool { return run.loading }), func() { smallSpinner() })
+		ui.Show(func() bool { return now().loading }, func() { smallSpinner() })
 		// The items of a run only grow, so the place of one is its key.
-		places := live(app, func() []int {
-			places := make([]int, len(run.items))
+		places := func() []int {
+			places := make([]int, len(now().items))
 			for i := range places {
 				places[i] = i
 			}
 			return places
-		})
-		ui.For(places, func(i int) int { return i }, func(i int) { logItemView(run, i) })
-		ui.Show(live(app, func() bool { return run.running }), func() { activityLine("Running…") })
+		}
+		ui.For(places, func(i int) int { return i }, func(i int) { logItemView(run.items[i]) })
+		ui.Show(func() bool { return now().running }, func() { activityLine("Running…") })
 	})
 }
 
 // logItemView shows an entry of a run as its title, which opens its
 // detail.
-func logItemView(run *logRun, index int) {
-	it := run.items[index]
-	open := ui.NewSignal(it.expanded)
+func logItemView(item logItem) {
+	open := item.expanded
 	ui.Column().Style(style.Gap(space(0.5))).Children(func() {
 		head := ui.Row().Style(style.Align(style.Center))
-		if it.Detail != "" {
-			head = ghostButton().Style(style.Justify(style.Start)).Expanded(open).Label(it.Title).OnClick(func() {
-				open.Set(!open.Peek())
-				run.items[index].expanded = open.Peek()
-			})
+		if item.Detail != "" {
+			head = ghostButton().Style(style.Justify(style.Start)).Expanded(open).Label(item.Title).OnClick(func() { open.Set(!open.Peek()) })
 		}
 		head.Style(style.Gap(space(2)), style.Padding(space(0.5), space(1))).Children(func() {
-			disclosureArrow(open).Style(style.Invisible(it.Detail == ""))
-			ui.Text(it.time.Format("15:04:05")).Style(style.Font(monoFont), style.FontSize(fontTiny), style.TextColor(style.Palette.TextMuted))
-			title := ui.Text(it.Title).Style(style.FontSize(fontSmall), style.FontWeight(style.Bold), style.SingleLine(true), style.Shrink(1), style.Grow(1))
-			if it.Failed {
+			disclosureArrow(open).Style(style.Invisible(item.Detail == ""))
+			ui.Text(item.time.Format("15:04:05")).Style(style.Font(monoFont), style.FontSize(fontTiny), style.TextColor(style.Palette.TextMuted))
+			title := ui.Text(item.Title).Style(style.FontSize(fontSmall), style.FontWeight(style.Bold), style.SingleLine(true), style.Shrink(1), style.Grow(1))
+			if item.Failed {
 				title.Style(style.TextColor(style.Palette.Danger))
 			}
 		})
-		ui.Show(open, func() { codeQuote(clip(it.Detail)).Style(style.FontSize(fontTiny)) })
+		ui.Show(open, func() { codeQuote(clip(item.Detail)).Style(style.FontSize(fontTiny)) })
 	})
 }
 

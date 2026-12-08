@@ -228,7 +228,7 @@ func TestResultStaysUnseenWhileInactive(t *testing.T) {
 	if app.onScreen(app.rev, review.TargetOverview) {
 		t.Fatal("the overview counts as seen while another app is in front")
 	}
-	app.targets.unseen[app.rev] = map[string]bool{review.TargetOverview: true}
+	app.targets.unseen.Add(runKey{app.rev, review.TargetOverview})
 	app.changed()
 	tt.Frame()
 	if got := app.windowState().unseen; got != 1 {
@@ -732,10 +732,10 @@ func TestStartOverDuringRuns(t *testing.T) {
 	fake := newFakeAgent(t, app)
 	fake.answer("t1", "Because.")
 	app.ask(app.rev, app.rev.AddThread(review.Anchor{Kind: review.AnchorGeneral}), "Why?")
-	thread := app.logs[app.rev][0]
+	thread := app.logs.Get()[app.rev][0]
 	fake.hold()
 	app.askQuestion(parentOf(app.rev, ""), stepAt(app.rev, "", -1), "What?")
-	runs := slices.Clone(app.logs[app.rev])
+	runs := slices.Clone(app.logs.Get()[app.rev])
 	deadline := time.Now().Add(5 * time.Second)
 	for {
 		entries, _ := app.store.ReadRun(root, scope, thread.info.ID)
@@ -776,7 +776,7 @@ func TestThreadAsksOnceWhileAnswering(t *testing.T) {
 	tt.Type("Why?")
 	tt.Key(ui.Cmd, ui.KeyEnter)
 	tt.Frame()
-	if count := len(app.logs[app.rev]); count != 1 {
+	if count := len(app.logs.Get()[app.rev]); count != 1 {
 		t.Fatalf("runs after the first question = %d", count)
 	}
 	if !tt.HasText("Thinking…") {

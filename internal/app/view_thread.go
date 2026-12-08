@@ -111,7 +111,7 @@ func (app *app) threadEntry(id string, entry threadEntry) {
 func (app *app) activityOf(target string) func() string {
 	return live(app, func() string {
 		if run := app.runner.run(app.rev, target); run != nil {
-			return run.activity
+			return run.activity.Get()
 		}
 		return ""
 	})
@@ -121,7 +121,7 @@ func (app *app) activityOf(target string) func() string {
 func (app *app) streamedText(target string) {
 	text := live(app, func() string {
 		if run := app.runner.run(app.rev, target); run != nil {
-			return run.text
+			return run.text.Get()
 		}
 		return ""
 	})

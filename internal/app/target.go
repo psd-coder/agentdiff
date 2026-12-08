@@ -1,6 +1,12 @@
 package app
 
-import "github.com/psd-coder/agentdiff/internal/review"
+import (
+	"slices"
+
+	"github.com/egoist/mygo/ui"
+
+	"github.com/psd-coder/agentdiff/internal/review"
+)
 
 // targetStatus is where a run target of a review stands: its run, or how
 // its latest answer ended.
@@ -33,29 +39,26 @@ func (state targetState) busy() bool {
 // saved outcome, and keeps the targets with an unseen result.
 type targets struct {
 	runner *runner
-	unseen map[*review.Review]map[string]bool
+	unseen *ui.Set[runKey]
 }
 
 // newTargets follows the runs of r: a run the user started that ends
 // while onScreen is false for its target marks the target unseen. A write-ahead
 // walk and a run the user stopped do not.
 func newTargets(agentRunner *runner, onScreen func(*review.Review, string) bool) *targets {
-	targetSet := &targets{runner: agentRunner, unseen: map[*review.Review]map[string]bool{}}
+	targetSet := &targets{runner: agentRunner, unseen: ui.NewSet[runKey]()}
 	agentRunner.onEnd = func(key runKey, ahead bool) {
 		if ahead || onScreen(key.rev, key.target) || key.rev.Outcome(key.target) == review.OutcomeStopped {
 			return
 		}
-		if targetSet.unseen[key.rev] == nil {
-			targetSet.unseen[key.rev] = map[string]bool{}
-		}
-		targetSet.unseen[key.rev][key.target] = true
+		targetSet.unseen.Add(key)
 	}
 	return targetSet
 }
 
 // state is the state of target of rev. A run beats the saved outcome.
 func (targetSet *targets) state(rev *review.Review, target string) targetState {
-	state := targetState{unseen: targetSet.unseen[rev][target]}
+	state := targetState{unseen: targetSet.unseen.Has(runKey{rev, target})}
 	switch {
 	case targetSet.runner.run(rev, target) != nil:
 		state.status = targetRunning
@@ -77,22 +80,15 @@ func (targetSet *targets) state(rev *review.Review, target string) targetState {
 
 // unseenIn reports whether rev has a target with an unseen result.
 func (targetSet *targets) unseenIn(rev *review.Review) bool {
-	for target := range targetSet.unseen[rev] {
-		if _, ok := rev.Resolve(target); ok {
-			return true
-		}
-	}
-	return false
+	return slices.ContainsFunc(targetSet.unseen.Keys(), func(key runKey) bool { return key.rev == rev && key.exists() })
 }
 
 // count is the number of targets with an unseen result, in every review.
 func (targetSet *targets) count() int {
 	total := 0
-	for rev, unseen := range targetSet.unseen {
-		for target := range unseen {
-			if _, ok := rev.Resolve(target); ok {
-				total++
-			}
+	for _, key := range targetSet.unseen.Keys() {
+		if key.exists() {
+			total++
 		}
 	}
 	return total
@@ -100,11 +96,17 @@ func (targetSet *targets) count() int {
 
 // seen clears the unseen mark of target of rev.
 func (targetSet *targets) seen(rev *review.Review, target string) {
-	delete(targetSet.unseen[rev], target)
+	targetSet.unseen.Delete(runKey{rev, target})
 }
 
 // forget drops the unseen marks of rev.
-func (targetSet *targets) forget(rev *review.Review) { delete(targetSet.unseen, rev) }
+func (targetSet *targets) forget(rev *review.Review) {
+	for _, key := range targetSet.unseen.PeekKeys() {
+		if key.rev == rev {
+			targetSet.unseen.Delete(key)
+		}
+	}
+}
 
 // onScreen reports whether the user sees target of rev: the overview of the
 // review on screen, the walk on the page or in the side panel, or the

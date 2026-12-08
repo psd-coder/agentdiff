@@ -134,7 +134,7 @@ type app struct {
 	// so a test can wait for them before its store is removed.
 	streams sync.WaitGroup
 	// logs is the run log of each review, newest first, in memory.
-	logs    map[*review.Review][]*logRun
+	logs    *ui.Store[map[*review.Review][]*logRun]
 	targets *targets
 
 	sidebarW *ui.Signal[float32]
@@ -295,7 +295,7 @@ func newApp(storage store.Store) *app {
 		reviews:        continuity.New(storage),
 		logPct:         ui.NewSignal[float32](logPercent),
 		drafts:         map[string]*ui.Signal[string]{},
-		logs:           map[*review.Review][]*logRun{},
+		logs:           ui.NewStore(map[*review.Review][]*logRun{}),
 		logOpen:        ui.NewSignal(false),
 		logTarget:      ui.NewSignal(""),
 		logVersion:     ui.NewSignal(""),
