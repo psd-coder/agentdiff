@@ -12,6 +12,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/psd-coder/agentdiff/internal/agent"
+	"github.com/psd-coder/agentdiff/internal/store"
 )
 
 // titleBarHeight is the height of the toolbar, which the window's title
@@ -40,8 +41,8 @@ func (app *app) toolbar() {
 		}).Style(style.Shrink(1)).Label("Changes")
 		ui.Spacer()
 		ui.Toolbar(func() {
-			label := live(app, func() string { label, _ := agentLabel(app.cfg.Agent()); return label })
-			tip := live(app, func() string { _, tip := agentLabel(app.cfg.Agent()); return tip })
+			label := live(app, func() string { label, _ := agentLabel(app.cfg.Get().Agent()); return label })
+			tip := live(app, func() string { _, tip := agentLabel(app.cfg.Get().Agent()); return tip })
 			ui.Button("").Key("agent-settings").Label(label).Tooltip(tip).OnClick(app.do(func() { app.openSettingsTab(agentTab) })).Children(func() {
 				caption(label).Style(style.SingleLine(true))
 			})
@@ -133,7 +134,7 @@ const addProject = "add"
 // and CmdOrCtrl+Backspace or Delete removes the highlighted project.
 func (app *app) projectList(add bool, choose func(path string)) ui.Element {
 	rows := live(app, func() []string {
-		rows := slices.Clone(app.cfg.Recent)
+		rows := slices.Clone(app.cfg.Get().Recent)
 		if add {
 			rows = append(rows, addProject)
 		}
@@ -144,8 +145,8 @@ func (app *app) projectList(add bool, choose func(path string)) ui.Element {
 		open = app.repo.Root
 	}
 	highlight := ui.NewSignal(open)
-	if open == "" && len(app.cfg.Recent) > 0 {
-		highlight = ui.NewSignal(app.cfg.Recent[0])
+	if recent := app.cfg.Peek().Recent; open == "" && len(recent) > 0 {
+		highlight = ui.NewSignal(recent[0])
 	}
 	list := pickList(rows, func(path string) string { return path }, highlight, choose, func(path string, row ui.ListRow) {
 		if path == addProject {
@@ -201,8 +202,7 @@ func (app *app) toggleProjects() { app.projectsOpen.Set(!app.projectsOpen.Peek()
 func (app *app) confirmRemoveProject(path string) {
 	detail := "AgentDiff forgets the folder. Its saved reviews stay and come back when you open it again."
 	app.confirm("Remove "+filepath.Base(path)+" from the list?", detail, "Remove", func() {
-		app.cfg.RemoveRecent(path)
-		app.saveConfig()
+		app.editConfig(func(cfg *store.Config) { cfg.RemoveRecent(path) })
 		if app.repo != nil && path == app.repo.Root {
 			app.closeRepo()
 		}

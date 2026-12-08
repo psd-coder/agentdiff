@@ -5,6 +5,8 @@ import (
 
 	"github.com/egoist/mygo/ui"
 	uicommand "github.com/egoist/mygo/ui/command"
+
+	"github.com/psd-coder/agentdiff/internal/store"
 )
 
 // maxRecentCommands is how many commands the palette keeps as used last.
@@ -13,10 +15,11 @@ const maxRecentCommands = 5
 // usedCommand puts the command first among the ones run last from the
 // palette.
 func (app *app) usedCommand(id string) {
-	recent := slices.DeleteFunc(slices.Clone(app.cfg.RecentCommands), func(r string) bool { return r == id })
-	recent = append([]string{id}, recent...)
-	app.cfg.RecentCommands = recent[:min(len(recent), maxRecentCommands)]
-	app.saveConfig()
+	app.editConfig(func(cfg *store.Config) {
+		recent := slices.DeleteFunc(slices.Clone(cfg.RecentCommands), func(r string) bool { return r == id })
+		recent = append([]string{id}, recent...)
+		cfg.RecentCommands = recent[:min(len(recent), maxRecentCommands)]
+	})
 }
 
 // paletteCommands are the commands that apply here, the ones used last
@@ -29,7 +32,7 @@ func (app *app) paletteCommands() []*command {
 		}
 	}
 	rank := func(cm *command) int {
-		if index := slices.Index(app.cfg.RecentCommands, cm.id); index >= 0 {
+		if index := slices.Index(app.cfg.Get().RecentCommands, cm.id); index >= 0 {
 			return index
 		}
 		return maxRecentCommands

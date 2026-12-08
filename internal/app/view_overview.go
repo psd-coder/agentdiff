@@ -305,7 +305,7 @@ func (app *app) overviewBody(ov *review.Overview) overviewBody {
 	case ov == app.rev.Overview && app.runner.run(app.rev, store.TargetOverview) != nil:
 		return overviewBody{kind: overviewRunning}
 	case !ov.Done():
-		return overviewBody{kind: overviewMissing, name: app.cfg.Agent().Provider.Name()}
+		return overviewBody{kind: overviewMissing, name: app.cfg.Get().Agent().Provider.Name()}
 	case ov.Walk != nil:
 		return overviewBody{kind: overviewWalk, id: ov.ID, by: overviewBy(ov), walk: ov.Walk}
 	}
@@ -480,7 +480,7 @@ func (app *app) streamingOverview() {
 		return run.text
 	})
 	ui.Show(func() bool { return prose() != "" }, func() {
-		ui.Column().Children(func() { markdown.Stream(prose, false, app.md) })
+		ui.Column().Children(func() { markdown.Stream(prose, false, app.md.Peek()) })
 	})
 }
 

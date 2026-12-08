@@ -62,7 +62,7 @@ type app struct {
 	// run them on its own goroutine.
 	queue chan func()
 	store store.Store
-	cfg   store.Config
+	cfg   *ui.Store[store.Config]
 
 	// watchFiles starts the watches that follow the open project, none
 	// when nil.
@@ -116,8 +116,8 @@ type app struct {
 	mainPct  *ui.Signal[float32]
 	// groupsFolded holds the groups whose files the sidebar hides.
 	groupsFolded *ui.Set[string]
-	md           *markdown.Options
-	codeColors   *editor.Theme
+	md           *ui.Memo[*markdown.Options]
+	codeColors   *ui.Memo[*editor.Theme]
 	exportAgent  *ui.Signal[bool]
 
 	settings     *settingsForm
@@ -133,13 +133,12 @@ type app struct {
 	focus         *ui.Signal[string]
 	shortcutsOpen *ui.Signal[bool]
 
-	cmdList   []*command
-	cmds      map[string]*command
-	inMenu    map[string]bool
-	menuDirty bool
-	km        *keymap
-	platform  platform
-	palette   *uicommand.State
+	cmdList  []*command
+	cmds     map[string]*command
+	inMenu   map[string]bool
+	km       *ui.Store[*keymap]
+	platform platform
+	palette  *uicommand.State
 	// recording is the command whose shortcut the settings record.
 	recording  *ui.Signal[string]
 	keysFilter *ui.Signal[string]
@@ -263,7 +262,7 @@ func newPerLoad() perLoad {
 func newApp(storage store.Store) *app {
 	app := &app{
 		store:          storage,
-		cfg:            storage.LoadConfig(),
+		cfg:            ui.NewStore(storage.LoadConfig()),
 		version:        ui.NewSignal(0),
 		startAgent:     agent.Run,
 		perLoad:        newPerLoad(),
@@ -300,7 +299,7 @@ func newApp(storage store.Store) *app {
 	}
 	app.palette.Width, app.palette.Height = 600, 384
 	app.palette.Label, app.palette.Placeholder, app.palette.EmptyText = "Command palette", "Type a command", "No commands match"
-	app.applyCodeTheme()
+	app.codeColors, app.md = app.codeTheme()
 	app.runner = newRunner(app.stream, app.saveReviewOf)
 	app.loader = newScopeLoader(app.reviews, app.async, app.update, app)
 	app.targets = newTargets(app.runner, app.onScreen)
@@ -345,8 +344,7 @@ func (app *app) openRepo(path string) {
 	app.hideWelcome()
 	app.prompts(repo.Root)
 	app.watch(repo)
-	app.cfg.AddRecent(repo.Root)
-	app.saveConfig()
+	app.editConfig(func(cfg *store.Config) { cfg.AddRecent(repo.Root) })
 	if app.win != nil {
 		// File > Open Recent and the Dock menu list it.
 		go func() {
@@ -817,7 +815,7 @@ func (app *app) fileNames() []string {
 
 // fileOrder is the order the sidebar lists the files in.
 func (app *app) fileOrder() []string {
-	if app.cfg.FlatFiles {
+	if app.cfg.Get().FlatFiles {
 		return app.fileNames()
 	}
 	var files []string
@@ -829,7 +827,7 @@ func (app *app) fileOrder() []string {
 
 // listed tells whether the sidebar lists the file.
 func (app *app) listed(file string) bool {
-	return !app.cfg.HideViewed || !app.rev.Viewed[file]
+	return !app.cfg.Get().HideViewed || !app.rev.Viewed[file]
 }
 
 // setViewed marks the files viewed and folds them, or marks them not
@@ -1001,8 +999,10 @@ func (app *app) saveReviewOf(rev *review.Review) {
 	app.saved(app.store.SaveReview(rev))
 }
 
-func (app *app) saveConfig() {
-	app.saved(app.store.SaveConfig(app.cfg))
+// editConfig changes the settings with fn and saves them.
+func (app *app) editConfig(fn func(cfg *store.Config)) {
+	app.cfg.Update(fn)
+	app.saved(app.store.SaveConfig(app.cfg.Peek()))
 }
 
 // saved keeps the error of a write for the notice, or clears the notice

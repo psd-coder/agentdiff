@@ -14,6 +14,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/psd-coder/agentdiff/internal/agent"
+	"github.com/psd-coder/agentdiff/internal/store"
 )
 
 var providers = agent.Providers()
@@ -23,36 +24,36 @@ const (
 	sameEffort    = "Same as above"
 )
 
-// agentForm holds how to run one agent.
+// agentForm holds the fields of one agent.
 type agentForm struct {
-	model      string
-	effort     string
-	autoModel  string
-	autoEffort string
-	command    string
-	extraArgs  string
-	userSetup  bool
+	model      *ui.Signal[string]
+	effort     *ui.Signal[string]
+	autoModel  *ui.Signal[string]
+	autoEffort *ui.Signal[string]
+	command    *ui.Signal[string]
+	extraArgs  *ui.Signal[string]
+	userSetup  *ui.Signal[bool]
 }
 
 func newAgentForm(cfg agent.Config) agentForm {
-	form := agentForm{
-		model: cfg.Model, effort: cmp.Or(cfg.Effort, defaultEffort),
-		autoModel: cfg.AutoModel, autoEffort: cmp.Or(cfg.AutoEffort, sameEffort),
-		command: agent.JoinWords(cfg.Command), extraArgs: strings.Join(cfg.ExtraArgs, " "), userSetup: cfg.UserSetup,
+	return agentForm{
+		model: ui.NewSignal(cfg.Model), effort: ui.NewSignal(cmp.Or(cfg.Effort, defaultEffort)),
+		autoModel: ui.NewSignal(cfg.AutoModel), autoEffort: ui.NewSignal(cmp.Or(cfg.AutoEffort, sameEffort)),
+		command: ui.NewSignal(agent.JoinWords(cfg.Command)), extraArgs: ui.NewSignal(strings.Join(cfg.ExtraArgs, " ")),
+		userSetup: ui.NewSignal(cfg.UserSetup),
 	}
-	return form
 }
 
 func (form agentForm) config(provider agent.Provider) agent.Config {
 	return agent.Config{
 		Provider:   provider,
-		Model:      strings.TrimSpace(form.model),
-		Effort:     effortOf(provider, form.effort),
-		AutoModel:  strings.TrimSpace(form.autoModel),
-		AutoEffort: effortOf(provider, form.autoEffort),
-		Command:    agent.SplitWords(form.command),
-		ExtraArgs:  strings.Fields(form.extraArgs),
-		UserSetup:  form.userSetup,
+		Model:      strings.TrimSpace(form.model.Peek()),
+		Effort:     effortOf(provider, form.effort.Peek()),
+		AutoModel:  strings.TrimSpace(form.autoModel.Peek()),
+		AutoEffort: effortOf(provider, form.autoEffort.Peek()),
+		Command:    agent.SplitWords(form.command.Peek()),
+		ExtraArgs:  strings.Fields(form.extraArgs.Peek()),
+		UserSetup:  form.userSetup.Peek(),
 	}
 }
 
@@ -67,24 +68,11 @@ func effortOf(provider agent.Provider, picked string) string {
 
 type settingsForm struct {
 	tab    *ui.Signal[int]
-	status map[agent.Provider]string
+	status map[agent.Provider]*ui.Signal[string]
 	// checks counts the checks of each agent's CLI, so only the result of
 	// the last one shows.
 	checks  map[agent.Provider]int
 	prompts promptForm
-	settingsValues
-	// saved is what the form held when it last saved.
-	saved settingsValues
-}
-
-// settingsValues are the fields of the settings form. The agent form
-// holds the fields of the chosen provider.
-type settingsValues struct {
-	provider  int
-	agent     agentForm
-	ahead     bool
-	theme     int
-	codeTheme string
 }
 
 // The tabs of the settings.
@@ -105,7 +93,7 @@ func themeIndex(saved string) int {
 
 // applyTheme gives the window the saved theme.
 func (app *app) applyTheme() {
-	mygo.Theme.SetSource(themes[themeIndex(app.cfg.Theme)])
+	mygo.Theme.SetSource(themes[themeIndex(app.cfg.Peek().Theme)])
 }
 
 // The width of the settings window, and the heights it can take: it is
@@ -125,17 +113,14 @@ func (app *app) openSettings() {
 		return
 	}
 	form := &settingsForm{
-		tab:       ui.NewSignal(appearanceTab),
-		status:    map[agent.Provider]string{},
-		checks:    map[agent.Provider]int{},
-		prompts:   app.newPromptForm(),
-		provider:  max(slices.Index(providers, app.cfg.Provider), 0),
-		agent:     newAgentForm(app.cfg.Agent()),
-		ahead:     app.cfg.DeeperAhead,
-		theme:     themeIndex(app.cfg.Theme),
-		codeTheme: codeThemeNamed(app.cfg.CodeTheme).name,
+		tab:     ui.NewSignal(appearanceTab),
+		status:  map[agent.Provider]*ui.Signal[string]{},
+		checks:  map[agent.Provider]int{},
+		prompts: app.newPromptForm(),
 	}
-	form.saved = form.settingsValues
+	for _, provider := range providers {
+		form.status[provider] = ui.NewSignal("")
+	}
 	app.settings = form
 	if app.win == nil {
 		return
@@ -160,7 +145,7 @@ func (app *app) openSettings() {
 	app.settingsWin.SetOpacity(0)
 	time.AfterFunc(300*time.Millisecond, func() { app.update(app.revealSettings) })
 	for _, p := range providers {
-		app.checkAgent(form, app.cfg.AgentOf(p), 0)
+		app.checkAgent(form, app.cfg.Peek().AgentOf(p), 0)
 	}
 }
 
@@ -174,7 +159,7 @@ func (app *app) checkAgent(form *settingsForm, cfg agent.Config, delay time.Dura
 	provider := cfg.Provider
 	form.checks[provider]++
 	check := form.checks[provider]
-	form.status[provider] = "Checking…"
+	form.status[provider].Set("Checking…")
 	current := func() bool { return app.settings == form && form.checks[provider] == check }
 	start := func() {
 		go func() {
@@ -185,7 +170,7 @@ func (app *app) checkAgent(form *settingsForm, cfg agent.Config, delay time.Dura
 			}
 			app.update(func() {
 				if current() {
-					form.status[provider] = msg
+					form.status[provider].Set(msg)
 				}
 			})
 		}()
@@ -207,50 +192,6 @@ func (app *app) checkAgent(form *settingsForm, cfg agent.Config, delay time.Dura
 func (app *app) openSettingsTab(tab int) {
 	app.openSettings()
 	app.settings.tab.Set(tab)
-}
-
-// saveSettings saves what the settings form holds, as the user changes it.
-func (app *app) saveSettings() {
-	form := app.settings
-	themeChanged, codeThemeChanged := form.theme != form.saved.theme, form.codeTheme != form.saved.codeTheme
-	if form.agent != form.saved.agent {
-		edited := form.agent.config(providers[form.saved.provider])
-		app.cfg.SetAgent(edited)
-		if form.agent.command != form.saved.agent.command && app.settingsWin != nil {
-			app.checkAgent(form, edited, commandCheckDelay)
-		}
-	}
-	if form.provider != form.saved.provider {
-		app.cfg.Provider = providers[form.provider]
-		form.agent = newAgentForm(app.cfg.Agent())
-	}
-	form.saved = form.settingsValues
-	app.cfg.DeeperAhead = form.ahead
-	app.cfg.Theme = ""
-	if form.theme > 0 {
-		app.cfg.Theme = string(themes[form.theme])
-	}
-	app.cfg.CodeTheme = ""
-	if form.codeTheme != codeThemes[0].name {
-		app.cfg.CodeTheme = form.codeTheme
-	}
-	app.saveConfig()
-	if themeChanged && app.win != nil {
-		app.applyTheme()
-	}
-	if codeThemeChanged {
-		app.applyCodeTheme()
-	}
-}
-
-// setting is the signal of a control that edits a field of the settings,
-// and the OnChange of the control, which saves them.
-func setting[Value comparable](app *app, field *Value) (value *ui.Signal[Value], save func()) {
-	value = bound(app, func() Value { return *field })
-	return value, app.do(func() {
-		*field = value.Peek()
-		app.saveSettings()
-	})
 }
 
 // closeSettings closes the settings window.
@@ -333,7 +274,7 @@ func (app *app) settingsView() {
 				case promptsTab:
 					app.promptsTab(&form.prompts)
 				case appearanceTab:
-					app.appearanceTab(form)
+					app.appearanceTab()
 				}
 			})
 			headerSize, bodySize := header.Size(), body.Size()
@@ -414,16 +355,33 @@ func labeledForm(fields func()) {
 // theme.
 const codePreview = "```go\n// greet says hello to each name.\nfunc greet(names []string) int {\n\tfor i, n := range names {\n\t\tfmt.Printf(\"%d: hello, %s\\n\", i, n)\n\t}\n\treturn len(names)\n}\n```"
 
-func (app *app) appearanceTab(form *settingsForm) {
+func (app *app) pickCodeTheme(name string) {
+	if name == codeThemes[0].name {
+		name = ""
+	}
+	app.editConfig(func(cfg *store.Config) { cfg.CodeTheme = name })
+}
+
+func (app *app) appearanceTab() {
 	ctx := ui.Current()
 	labeledForm(func() {
 		ui.Field("Theme:", func() {
-			picked, save := setting(app, &form.theme)
-			ui.Segmented(picked, "System", "Light", "Dark").Label("Theme").Style(style.AlignSelf(style.Start)).OnChange(save)
+			picked := ui.NewSignal(themeIndex(app.cfg.Peek().Theme))
+			ui.Segmented(picked, "System", "Light", "Dark").Label("Theme").Style(style.AlignSelf(style.Start)).OnChange(app.do(func() {
+				app.editConfig(func(cfg *store.Config) {
+					cfg.Theme = ""
+					if index := picked.Peek(); index > 0 {
+						cfg.Theme = string(themes[index])
+					}
+				})
+				if app.win != nil {
+					app.applyTheme()
+				}
+			}))
 		})
 		ui.Field("Code theme:", func() {
-			picked, save := setting(app, &form.codeTheme)
-			popUp(picked, codeThemeNames()).Label("Code theme").OnChange(save)
+			picked := ui.NewSignal(codeThemeNamed(app.cfg.Peek().CodeTheme).name)
+			popUp(picked, codeThemeNames()).Label("Code theme").OnChange(app.do(func() { app.pickCodeTheme(picked.Peek()) }))
 			ui.Text("Colors code in diffs and in answers. A theme with only dark colors, as Dracula, also brings its own background.").Style(style.FontSize(func() float32 { return ctx.Theme().FontSize - 1 }), style.TextColor(style.Palette.TextMuted))
 			app.markdown(codePreview)
 		})
@@ -446,57 +404,60 @@ func commandHelp(sys platform, provider agent.Provider, command []string) string
 }
 
 func (app *app) agentTab(form *settingsForm) {
+	provider := func() int { return max(slices.Index(providers, app.cfg.Get().Provider), 0) }
 	names := make([]string, len(providers))
 	for i, p := range providers {
 		names[i] = p.Name()
 	}
 	labeledForm(func() {
 		ui.Field("Agent:", func() {
-			picked, save := setting(app, &form.provider)
-			ui.Segmented(picked, names...).Label("Agent").Style(style.AlignSelf(style.Start)).OnChange(save)
-		}).Description(live(app, func() string { return form.status[providers[form.provider]] }))
-		ui.DynamicOn(live(app, func() int { return form.provider }), func(index int) { app.agentFields(form, providers[index]) })
+			picked := ui.NewSignal(ui.Untrack(provider))
+			ui.Segmented(picked, names...).Label("Agent").Style(style.AlignSelf(style.Start)).OnChange(app.do(func() {
+				app.editConfig(func(cfg *store.Config) { cfg.Provider = providers[picked.Peek()] })
+			}))
+		}).Description(func() string { return form.status[providers[provider()]].Get() })
+		ui.DynamicOn(provider, func(index int) { app.agentFields(form, providers[index]) })
 	})
 }
 
 // agentFields are the fields of the agent form, for the chosen provider.
 func (app *app) agentFields(settings *settingsForm, provider agent.Provider) {
-	form, efforts := &settings.agent, provider.Efforts()
-	text := func(field *string, placeholder, label string) func() {
-		return func() {
-			value, save := setting(app, field)
-			ui.TextInput(value).Placeholder(placeholder).Label(label).OnChange(save)
+	form, efforts := newAgentForm(app.cfg.Peek().AgentOf(provider)), provider.Efforts()
+	save := app.do(func() { app.editConfig(func(cfg *store.Config) { cfg.SetAgent(form.config(provider)) }) })
+	text := func(value *ui.Signal[string], placeholder, label string, save func()) func() {
+		return func() { ui.TextInput(value).Placeholder(placeholder).Label(label).OnChange(save) }
+	}
+	effort := func(value *ui.Signal[string], first, label string) func() {
+		return func() { popUp(value, append([]string{first}, efforts...)).Label(label).OnChange(save) }
+	}
+	check := func(value *ui.Signal[bool], label string, save func()) func() {
+		return func() { ui.Checkbox(value, label).OnChange(save) }
+	}
+	ahead := ui.NewSignal(app.cfg.Peek().DeeperAhead)
+	saveAhead := app.do(func() { app.editConfig(func(cfg *store.Config) { cfg.DeeperAhead = ahead.Peek() }) })
+	saveCommand := func() {
+		save()
+		if app.settingsWin != nil {
+			app.checkAgent(settings, form.config(provider), commandCheckDelay)
 		}
 	}
-	effort := func(field *string, first, label string) func() {
-		return func() {
-			value, save := setting(app, field)
-			popUp(value, append([]string{first}, efforts...)).Label(label).OnChange(save)
-		}
-	}
-	check := func(field *bool, label string) func() {
-		return func() {
-			value, save := setting(app, field)
-			ui.Checkbox(value, label).OnChange(save)
-		}
-	}
-	ui.Field("Model:", text(&form.model, cmp.Or(provider.ModelExample(), "CLI default"), "Model")).Description(provider.ModelHelp())
-	ui.Field("Effort:", effort(&form.effort, defaultEffort, "Effort"))
+	ui.Field("Model:", text(form.model, cmp.Or(provider.ModelExample(), "CLI default"), "Model", save)).Description(provider.ModelHelp())
+	ui.Field("Effort:", effort(form.effort, defaultEffort, "Effort"))
 	ui.Divider()
-	ui.Field("Automatic model:", text(&form.autoModel, "Same as above", "Model for automatic runs"))
-	ui.Field("Automatic effort:", effort(&form.autoEffort, sameEffort, "Effort for automatic runs")).
+	ui.Field("Automatic model:", text(form.autoModel, "Same as above", "Model for automatic runs", save))
+	ui.Field("Automatic effort:", effort(form.autoEffort, sameEffort, "Effort for automatic runs")).
 		Description("Automatic runs are the ones the app starts by itself: the overview and the deeper walkthroughs it writes ahead. Your questions and Go deeper use the model and effort above.")
-	ui.Field("Write ahead:", check(&settings.ahead, "Write the deeper walkthrough of every step with the overview")).
+	ui.Field("Write ahead:", check(ahead, "Write the deeper walkthrough of every step with the overview", saveAhead)).
 		Description(fmt.Sprintf("Go deeper then opens at once. It costs one agent run per step, %d at a time.", maxAhead))
 	ui.Divider()
-	ui.Field("Command:", text(&form.command, string(provider)+", found on your shell's PATH", "Command")).
-		Description(live(app, func() string { return commandHelp(app.platform, provider, agent.SplitWords(form.command)) }))
-	ui.Field("Extra arguments:", text(&form.extraArgs, "Passed to the CLI as they are, split at spaces", "Extra arguments"))
-	ui.Field("Your setup:", check(&form.userSetup, "Load my own instructions, skills, hooks and MCP servers")).
-		Description(live(app, func() string {
-			if form.userSetup {
+	ui.Field("Command:", text(form.command, string(provider)+", found on your shell's PATH", "Command", saveCommand)).
+		Description(func() string { return commandHelp(app.platform, provider, agent.SplitWords(form.command.Get())) })
+	ui.Field("Extra arguments:", text(form.extraArgs, "Passed to the CLI as they are, split at spaces", "Extra arguments", save))
+	ui.Field("Your setup:", check(form.userSetup, "Load my own instructions, skills, hooks and MCP servers", save)).
+		Description(func() string {
+			if form.userSetup.Get() {
 				return "The agent gets your own setup, as in a run you start yourself. Your hooks run outside the read-only rules of the app."
 			}
 			return provider.WithoutUserSetup() + " The Prompts tab holds the instructions it gets."
-		}))
+		})
 }

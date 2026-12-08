@@ -120,7 +120,7 @@ func (app *app) welcomeView() {
 			}
 			ui.Text("Review what your coding agent changed: an explanation first, then the diff, grouped, with comments you send back.").
 				Style(style.TextColor(style.Palette.TextMuted), style.MaxWidth(340), style.TextAlign(style.Center), style.Margin(space(2), 0, 0, 0))
-			ui.PrimaryButton("Open repository…").Style(style.Margin(space(4), 0, 0, 0)).Tooltip(app.keyTip("Open a repository", "open-repo")).OnClick(app.chooseRepo)
+			ui.PrimaryButton("Open repository…").Style(style.Margin(space(4), 0, 0, 0)).Tooltip(func() string { return app.keyTip("Open a repository", "open-repo") }).OnClick(app.chooseRepo)
 			problem(app.repoErr.Get)
 			problem(func() string {
 				if app.saveErr.Get() == "" {
@@ -137,7 +137,7 @@ func (app *app) welcomeView() {
 			style.Width(320), style.NoShrink(true), style.Padding(top, space(2.5), space(2.5), space(2.5)), style.Gap(space(1)),
 			sidebarBackground(), style.BorderColor(style.Palette.Border), style.BorderWidth(0, 0, 0, 1),
 		).DragWindow().Children(func() {
-			ui.Show(live(app, func() bool { return len(app.cfg.Recent) > 0 }), func() {
+			ui.Show(live(app, func() bool { return len(app.cfg.Get().Recent) > 0 }), func() {
 				smallLabel("Recent").Style(style.Padding(0, space(2), space(1), space(2)))
 				app.projectList(false, func(path string) {
 					app.openRepo(path)

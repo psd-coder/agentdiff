@@ -125,7 +125,7 @@ func (app *app) streamedText(target string) {
 		}
 		return ""
 	})
-	ui.Show(func() bool { return text() != "" }, func() { markdown.Stream(text, false, app.md) })
+	ui.Show(func() bool { return text() != "" }, func() { markdown.Stream(text, false, app.md.Peek()) })
 }
 
 func (app *app) closeThread() {

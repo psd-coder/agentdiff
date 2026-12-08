@@ -531,7 +531,7 @@ type groupItem struct {
 
 // groupItems are the groups of files the sidebar lists.
 func (app *app) groupItems() []groupItem {
-	if app.cfg.FlatFiles {
+	if app.cfg.Get().FlatFiles {
 		return []groupItem{{first: true}}
 	}
 	var items []groupItem

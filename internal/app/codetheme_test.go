@@ -48,19 +48,16 @@ func TestCodeThemeNamedFallsBackToGitHub(t *testing.T) {
 
 func TestCodeThemeSetting(t *testing.T) {
 	app := newTestApp(t)
-	app.openSettings()
-	app.settings.codeTheme = "Dracula"
-	app.saveSettings()
+	app.pickCodeTheme("Dracula")
 	if got := app.store.LoadConfig().CodeTheme; got != "Dracula" {
 		t.Errorf("saved code theme = %q, want Dracula", got)
 	}
 	want := style.Hex("#282a36")
-	if app.codeColors.Background != want || app.md.Theme.CodeBlockBackground != want {
-		t.Errorf("diff background %v, code block %v, want %v", app.codeColors.Background, app.md.Theme.CodeBlockBackground, want)
+	if app.codeColors.Get().Background != want || app.md.Get().Theme.CodeBlockBackground != want {
+		t.Errorf("diff background %v, code block %v, want %v", app.codeColors.Get().Background, app.md.Get().Theme.CodeBlockBackground, want)
 	}
 
-	app.settings.codeTheme = "GitHub"
-	app.saveSettings()
+	app.pickCodeTheme("GitHub")
 	if got := app.store.LoadConfig().CodeTheme; got != "" {
 		t.Errorf("saved code theme = %q, want the default", got)
 	}

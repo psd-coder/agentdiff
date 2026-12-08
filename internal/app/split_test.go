@@ -16,7 +16,7 @@ func TestDragDiffSplitOnAFilePage(t *testing.T) {
 	divider := diffDividers(tt)[0]
 	from := ui.Point{X: divider.X + divider.W/2, Y: divider.Y + divider.H/2}
 	tt.Drag(from, ui.Point{X: from.X - 100, Y: from.Y})
-	split := app.cfg.DiffSplit
+	split := app.cfg.Get().DiffSplit
 	if split < 35 || split > 45 {
 		t.Fatalf("saved split %v, want about 40", split)
 	}
@@ -58,18 +58,18 @@ func TestDraggedDiffSplitIsKept(t *testing.T) {
 
 	again := newApp(app.store)
 	t.Cleanup(again.streams.Wait)
-	if got := again.cfg.DiffSplit; got < 35 || got > 45 {
+	if got := again.cfg.Get().DiffSplit; got < 35 || got > 45 {
 		t.Fatalf("saved split %v, want about 40", got)
 	}
 	for file, diff := range app.diffs {
-		if got := diff.state.SplitPercent; got != again.cfg.DiffSplit {
-			t.Errorf("%s splits at %v, want %v", file, got, again.cfg.DiffSplit)
+		if got := diff.state.SplitPercent; got != again.cfg.Get().DiffSplit {
+			t.Errorf("%s splits at %v, want %v", file, got, again.cfg.Get().DiffSplit)
 		}
 	}
 	again.openRepo(app.repo.Root)
 	again.goTo(page{kindFile, "cache/cache.go"})
 	ui.NewTester(again.view, 1300, 800).Frame()
-	if got := again.diffs["cache/cache.go"].state.SplitPercent; got != again.cfg.DiffSplit {
-		t.Errorf("after a restart the diff splits at %v, want %v", got, again.cfg.DiffSplit)
+	if got := again.diffs["cache/cache.go"].state.SplitPercent; got != again.cfg.Get().DiffSplit {
+		t.Errorf("after a restart the diff splits at %v, want %v", got, again.cfg.Get().DiffSplit)
 	}
 }

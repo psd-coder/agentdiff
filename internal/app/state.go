@@ -10,7 +10,6 @@ import (
 // the state through part and live, which read it again after each call.
 func (app *app) changed() {
 	app.markSeen()
-	app.updateMenu()
 	app.syncWindow()
 	app.version.Update(func(n int) int { return n + 1 })
 }

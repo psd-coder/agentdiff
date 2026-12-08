@@ -15,7 +15,7 @@ func finishOverview(t *testing.T, app *app, groupsJSON string) {
 	t.Helper()
 	answer := "```json\n" + `{"summary": "s", "steps": [{"title": "A", "text": "a"}], "groups": ` + groupsJSON + "}\n```"
 	newFakeAgent(t, app).answer("s1", answer)
-	app.cfg.DeeperAhead = false
+	app.cfg.Update(func(cfg *store.Config) { cfg.DeeperAhead = false })
 	app.generateOverview()
 	pump(t, app, "the overview", func() bool { return !app.busy(store.TargetOverview) })
 }

@@ -173,17 +173,17 @@ func (app *app) commands() []*command {
 		}},
 
 		// How the window shows the changes.
-		{id: "split-diffs", title: "Show Split Diffs", can: func(string) bool { return app.cfg.Unified },
+		{id: "split-diffs", title: "Show Split Diffs", can: func(string) bool { return app.cfg.Get().Unified },
 			run: func(string) { app.setUnified(false) }},
-		{id: "unified-diffs", title: "Show Unified Diffs", can: func(string) bool { return !app.cfg.Unified },
+		{id: "unified-diffs", title: "Show Unified Diffs", can: func(string) bool { return !app.cfg.Get().Unified },
 			run: func(string) { app.setUnified(true) }},
-		{id: "flat-files", title: "List Files by Path", can: func(string) bool { return !app.cfg.FlatFiles },
+		{id: "flat-files", title: "List Files by Path", can: func(string) bool { return !app.cfg.Get().FlatFiles },
 			run: func(string) { app.setFlatFiles(true) }},
-		{id: "grouped-files", title: "List Files by Group", can: func(string) bool { return app.cfg.FlatFiles },
+		{id: "grouped-files", title: "List Files by Group", can: func(string) bool { return app.cfg.Get().FlatFiles },
 			run: func(string) { app.setFlatFiles(false) }},
-		{id: "hide-viewed", title: "Hide Viewed Files", can: func(string) bool { return !app.cfg.HideViewed },
+		{id: "hide-viewed", title: "Hide Viewed Files", can: func(string) bool { return !app.cfg.Get().HideViewed },
 			run: func(string) { app.setHideViewed(true) }},
-		{id: "show-viewed", title: "Show Viewed Files", can: func(string) bool { return app.cfg.HideViewed },
+		{id: "show-viewed", title: "Show Viewed Files", can: func(string) bool { return app.cfg.Get().HideViewed },
 			run: func(string) { app.setHideViewed(false) }},
 		{id: "close-log", title: "Close Agent Log", can: func(string) bool { return app.logOpen.Get() },
 			run: func(string) { app.logOpen.Set(false) }},
@@ -453,7 +453,7 @@ func (app *app) focusFiles() {
 	if file, ok := app.targetFile(); ok && app.listed(file) {
 		return
 	}
-	if groupID, ok := app.targetGroup(); ok && !app.cfg.FlatFiles && slices.ContainsFunc(app.groupFiles(groupID), app.listed) {
+	if groupID, ok := app.targetGroup(); ok && !app.cfg.Get().FlatFiles && slices.ContainsFunc(app.groupFiles(groupID), app.listed) {
 		return
 	}
 	for _, f := range app.fileOrder() {
@@ -570,16 +570,13 @@ func (app *app) deleteThread(id string) {
 }
 
 func (app *app) setUnified(on bool) {
-	app.cfg.Unified = on
-	app.saveConfig()
+	app.editConfig(func(cfg *store.Config) { cfg.Unified = on })
 }
 
 func (app *app) setFlatFiles(on bool) {
-	app.cfg.FlatFiles = on
-	app.saveConfig()
+	app.editConfig(func(cfg *store.Config) { cfg.FlatFiles = on })
 }
 
 func (app *app) setHideViewed(on bool) {
-	app.cfg.HideViewed = on
-	app.saveConfig()
+	app.editConfig(func(cfg *store.Config) { cfg.HideViewed = on })
 }

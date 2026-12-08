@@ -54,7 +54,7 @@ func (app *app) prompts(root string) review.Prompts {
 	repo, problems := readRepoPrompts(root)
 	app.repoPrompts.Set(repo)
 	app.promptProblems.Set(problems)
-	out := maps.Clone(app.cfg.Prompts)
+	out := maps.Clone(app.cfg.Get().Prompts)
 	if out == nil {
 		out = review.Prompts{}
 	}
@@ -68,7 +68,7 @@ func (app *app) promptSource(name review.PromptName) review.PromptSource {
 	switch {
 	case app.repoPrompts.Get().Has(name):
 		return review.SourceRepo
-	case app.cfg.Prompts.Has(name):
+	case app.cfg.Get().Prompts.Has(name):
 		return review.SourceSettings
 	}
 	return review.SourceDefault

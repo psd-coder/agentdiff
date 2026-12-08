@@ -9,6 +9,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/psd-coder/agentdiff/internal/review"
+	"github.com/psd-coder/agentdiff/internal/store"
 )
 
 // promptForm holds the prompts of the settings while they are open.
@@ -28,7 +29,7 @@ type promptForm struct {
 func (app *app) newPromptForm() promptForm {
 	form := promptForm{picked: ui.NewSignal(review.Templates[0].Title), blocks: map[string]*ui.Signal[bool]{}}
 	for _, t := range review.Templates {
-		text := app.cfg.Prompts[t.Name]
+		text := app.cfg.Get().Prompts[t.Name]
 		if strings.TrimSpace(text) == "" {
 			text = t.Default
 		}
@@ -54,18 +55,17 @@ func (app *app) savePrompts(form *promptForm) {
 		case strings.TrimSpace(text) == "" || text == t.Default:
 		case t.Check(text) == nil:
 			next[t.Name] = text
-		case app.cfg.Prompts[t.Name] != "":
-			next[t.Name] = app.cfg.Prompts[t.Name]
+		case app.cfg.Get().Prompts[t.Name] != "":
+			next[t.Name] = app.cfg.Get().Prompts[t.Name]
 		}
 	}
-	if maps.Equal(next, app.cfg.Prompts) {
+	if maps.Equal(next, app.cfg.Get().Prompts) {
 		return
 	}
-	app.cfg.Prompts = next
 	if len(next) == 0 {
-		app.cfg.Prompts = nil
+		next = nil
 	}
-	app.saveConfig()
+	app.editConfig(func(cfg *store.Config) { cfg.Prompts = next })
 }
 
 func (app *app) promptsTab(form *promptForm) {
