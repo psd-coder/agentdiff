@@ -561,6 +561,7 @@ func TestArchiveUncommitted(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
+	wantSignalsFollowed(t, tt)
 	if err := tt.Click("Restore"); err != nil {
 		t.Fatal(err)
 	}

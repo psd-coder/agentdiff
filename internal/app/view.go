@@ -268,8 +268,8 @@ func (app *app) changeItem(row changeRow, lr ui.ListRow, accent func() bool) {
 		if row.badge != "" {
 			badge(row.badge)
 		}
-		if row.age != "" {
-			smallCaption(row.age).Style(style.SingleLine(true), style.NoShrink(true))
+		if !row.when.IsZero() {
+			ageText(row.when).Style(style.SingleLine(true), style.NoShrink(true))
 		}
 	})
 	if row.tooltip != "" {
@@ -371,7 +371,8 @@ type changeRow struct {
 	scope   gitx.Scope
 	tooltip string
 	badge   string
-	age     string
+	// when is the time of a commit, zero for the other rows.
+	when time.Time
 	// failed is set on a note that tells an error, and retry when the
 	// reader can try again.
 	failed, retry bool
@@ -384,7 +385,7 @@ func (app *app) changeRows() []changeRow {
 	for _, cm := range app.commits.Get().rows {
 		scope := gitx.Scope{Kind: gitx.ScopeCommit, Commit: cm.SHA}
 		rows = append(rows, changeRow{
-			kind: commitRow, key: scope.Key(), text: cm.Subject, icon: commitIcon, scope: scope, age: age(cm.Time),
+			kind: commitRow, key: scope.Key(), text: cm.Subject, icon: commitIcon, scope: scope, when: cm.Time,
 			tooltip: cm.Short + "  " + cm.Subject + "\n" + cm.Author + ", " + cm.Time.Format("2006-01-02 15:04"),
 		})
 	}
@@ -758,9 +759,23 @@ func (app *app) saveNotice() {
 	})
 }
 
-// age is how long ago t was, in a few characters.
-func age(when time.Time) string {
-	elapsed := time.Since(when)
+// ageText shows how long ago when was, and keeps it up to date.
+func ageText(when time.Time) ui.Element {
+	ctx := ui.Current()
+	now := ui.NewSignal(ctx.Now())
+	var cancel, tick func()
+	tick = func() {
+		now.Set(ctx.Now())
+		cancel = ctx.After(time.Minute, tick)
+	}
+	cancel = ctx.After(time.Minute, tick)
+	ui.OnCleanup(func() { cancel() })
+	return smallCaption(func() string { return age(when, now.Get()) })
+}
+
+// age is how long before now when was, in a few characters.
+func age(when, now time.Time) string {
+	elapsed := now.Sub(when)
 	switch {
 	case elapsed < time.Minute:
 		return "now"

@@ -553,7 +553,7 @@ func (app *app) checkedOut(branch string, branches []string) {
 	var same bool
 	app.cmpr.Update(func(cmpr *comparison) { to, same = cmpr.checkedOut(branch, branches, app.scope.Get()) })
 	if same && app.reviews.Get().Rescope(app.rev.Get(), to) {
-		app.reviews.Notify()
+		app.reviewChanged(app.rev.Get())
 		app.scope.Set(to)
 	}
 	app.loadCommits()
