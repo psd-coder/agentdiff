@@ -116,11 +116,12 @@ func opensList(open *ui.Signal[bool], toggle func()) func(ui.KeyEvent) bool {
 	}
 }
 
-// The heights of the rows of the lists in popovers. A popover takes the
-// height of its list from them, before the list has measured its rows.
+// The heights of the rows of the lists in popovers and in the command
+// palette, which take the height of their list from them before the list
+// has measured its rows.
 const (
 	projectRowHeight = 40
-	branchRowHeight  = 29
+	pickRowHeight    = 29
 )
 
 // addProject is the key of the last row of the list of projects, which
@@ -274,7 +275,7 @@ func (app *app) branchList() {
 			}
 		})
 		app.branchItem(row, lr, openTree)
-	}).EstimatedRowHeight(branchRowHeight).KeepFocus().Style(style.MaxHeight(380), style.Shrink(1))
+	}).EstimatedRowHeight(pickRowHeight).KeepFocus().Style(style.MaxHeight(380), style.Shrink(1))
 	list.Label("Branches")
 	ui.DynamicOn(func() string { return app.cmpr.Get().err }, func(err string) {
 		if err != "" {

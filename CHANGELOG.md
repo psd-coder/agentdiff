@@ -12,7 +12,7 @@
 ### Changed
 
 - On Linux, the app needs GTK 4.14 or later, so it no longer runs on Debian 12 and Ubuntu 22.04. It draws with Vulkan, or on the CPU when the machine has no GPU.
-- The command palette has larger rows, also finds commands by letters that are not next to each other, and shows the chosen row in the accent color.
+- The command palette also finds commands by letters that are not next to each other, as "hvf" for Hide Viewed Files.
 - A path that is too long loses its start, so the file name stays visible.
 - In a confirmation, macOS and Linux mark the button that deletes something as destructive.
 - The macOS app is larger, 19.0 MB on Apple silicon.

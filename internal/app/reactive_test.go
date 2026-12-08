@@ -39,7 +39,7 @@ func TestViewsFollowTheirSignals(t *testing.T) {
 		open()
 		tt.Frame()
 	}
-	for _, open := range []*ui.Signal[bool]{app.projectsOpen, app.branchesOpen, app.compareForm.open, app.palette.Open, app.shortcutsOpen} {
+	for _, open := range []*ui.Signal[bool]{app.projectsOpen, app.branchesOpen, app.compareForm.open, app.paletteOpen, app.shortcutsOpen} {
 		open.Set(true)
 		tt.Frame()
 		open.Set(false)
