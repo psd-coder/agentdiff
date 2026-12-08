@@ -119,7 +119,7 @@ When the agent CLI lives in a dev container, set Command in Settings > Agent to 
 
 ## Building from source
 
-You need Go 1.27.3 or later and git, and the requirements from [Install](#install). The first build downloads MyGo through the `tool` line in `go.mod`.
+You need Go 1.27.4 or later and git, and the requirements from [Install](#install). The first build downloads MyGo through the `tool` line in `go.mod`.
 
 ```bash
 go tool mygo build
