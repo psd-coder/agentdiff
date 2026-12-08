@@ -59,7 +59,7 @@ func (app *app) groupPage(id string) {
 		return groupModel{fmt.Sprintf("%d. %s", index+1, group.Title), group.Summary}
 	}
 	rows := func() []pageRow { return app.cardRows([]pageRow{{kind: titleRow}}, app.groupFiles(id)) }
-	app.cardList(rows, func(pageRow) {
+	app.cardList(page{kindGroup, id}, rows, func(pageRow) {
 		diffPageHeader().Style(style.Align(style.Start)).Children(func() {
 			ui.Column().Style(style.Gap(space(1.5)), style.Grow(1), style.Shrink(1)).Children(func() {
 				ui.DynamicOn(read, func(group groupModel) {
@@ -89,7 +89,7 @@ func (app *app) allPage() {
 		}
 		return rows
 	}
-	app.cardList(rows, func(r pageRow) {
+	app.cardList(page{kind: kindAll}, rows, func(r pageRow) {
 		if r.kind == groupRow {
 			cardTitle(r.title).Style(style.Padding(space(1), space(5), cardGap/2, space(5)))
 			return
@@ -159,13 +159,21 @@ type cardKey struct {
 // cardList shows the cards of a page, making only the rows in view, as a
 // page with thousands of changed lines lays out slowly. other makes the
 // rows that are not cards.
-func (app *app) cardList(rows func() []pageRow, other func(pageRow)) {
+func (app *app) cardList(page page, rows func() []pageRow, other func(pageRow)) {
 	var list *ui.ListElement[pageRow, cardKey]
+	scroll := app.scrollOf(page.String())
 	key := func(r pageRow) cardKey { return cardKey{r.kind, r.title, r.file} }
 	list = ui.List(rows, key, func(r pageRow, lr ui.ListRow) {
 		switch r.kind {
 		case headRow:
-			app.cardHead(r)
+			head := lr.Element()
+			app.cardHead(r, ui.NewMemo(func() headPlace {
+				// The place of the header changes with these two.
+				scroll.Y()
+				height := head.Size().Get().Height
+				above := list.LayoutBounds().Y - head.LayoutBounds().Y
+				return headPlace{pinned: height > 0 && above >= 0, pushed: height > 0 && above > 0}
+			}))
 			app.keepFoldedInView(r.file, func() {
 				if lr.Element().LayoutBounds().Y <= list.LayoutBounds().Y {
 					list.ScrollTo(lr.Index(), style.Start)
@@ -184,7 +192,7 @@ func (app *app) cardList(rows func() []pageRow, other func(pageRow)) {
 			other(r)
 		}
 	}).Header(func(r pageRow) bool { return r.kind == headRow || r.kind == gapRow }).Style(style.Grow(1), style.MinHeight(0), style.Width(style.Fill))
-	list.Focusable().FocusRing(false)
+	list.TrackScroll(scroll).Focusable().FocusRing(false)
 	app.takePageFocus(func() { list.Focus() })
 }
 
@@ -200,15 +208,31 @@ func (app *app) keepFoldedInView(file string, show func()) {
 	})
 }
 
-// cardHead is the header of a card. It is square at its bottom while its
-// diff shows under it. The background keeps the diff that scrolls under a
-// pinned header out of its rounded corners.
-func (app *app) cardHead(row pageRow) {
+// headPlace is where the header of a card is. The list pins a header at
+// its top, and pushes it up at the end of its card.
+type headPlace struct{ pinned, pushed bool }
+
+// cardHead is the header of a card. It is square at its top while the list
+// pins it, and at its bottom while its diff shows under it. The background
+// keeps the diff that scrolls under it out of its rounded corners.
+func (app *app) cardHead(row pageRow, place *ui.Memo[headPlace]) {
 	ui.Column().Style(style.Padding(0, pageInset), style.Background(style.Palette.Background)).Children(func() {
 		head := app.fileHeader(row.diff, false)
 		head.Style(
-			style.BorderWidth(cardBorder), style.BorderColor(style.Palette.Border), style.Radius(cardRadius, cardRadius, 0, 0),
-			style.When(func() bool { return app.isFolded(row.file) }, style.Radius(cardRadius)),
+			style.BorderWidth(cardBorder), style.BorderColor(style.Palette.Border),
+			style.Dynamic(func() style.Attr {
+				var top, bottom float32
+				if !place.Get().pinned {
+					top = cardRadius
+				}
+				if place.Get().pushed || app.isFolded(row.file) {
+					bottom = cardRadius
+				}
+				return style.Radius(top, top, bottom, bottom)
+			}),
+			// The line under the top bar of the page is the top border of a
+			// pinned header.
+			style.When(func() bool { return place.Get().pinned }, style.BorderWidth(0, cardBorder, cardBorder, cardBorder), style.PaddingTop(space(2)+cardBorder)),
 		)
 	})
 }
