@@ -10,24 +10,25 @@ import (
 
 // startRecording records the next keys pressed as the command's shortcut.
 func (app *app) startRecording(id string) {
-	app.recording, app.keysNote = id, ""
+	app.recording.Set(id)
+	app.keysNote.Set("")
 }
 
 // recordKeys ends the recording with keys, unless something the user
 // cannot change takes them.
 func (app *app) recordKeys(keys string) {
-	cm := app.cmd(app.recording)
-	app.recording = ""
+	cm := app.cmd(app.recording.Get())
+	app.recording.Set("")
 	switch as := app.keymap().assign(cm.id, keys); as.kind {
 	case assignUnchanged:
 		return
 	case assignTaken:
-		app.keysNote = app.platform.keyLabel(keys) + " is taken by " + as.other + ", which you cannot change."
+		app.keysNote.Set(app.platform.keyLabel(keys) + " is taken by " + as.other + ", which you cannot change.")
 		return
 	case assignMoved:
-		app.keysNote = app.platform.keyLabel(keys) + " moved from " + app.cmd(as.other).title + " to " + cm.title + "."
+		app.keysNote.Set(app.platform.keyLabel(keys) + " moved from " + app.cmd(as.other).title + " to " + cm.title + ".")
 	default:
-		app.keysNote = ""
+		app.keysNote.Set("")
 	}
 	app.keysChanged()
 }
@@ -39,7 +40,7 @@ func (app *app) keyInput(ev ui.KeyEvent) bool {
 	mods := ev.Mods & (ui.Ctrl | ui.Alt | ui.Shift | app.platform.cmd())
 	switch {
 	case ev.Key == ui.KeyEscape && mods == 0:
-		app.recording = ""
+		app.recording.Set("")
 		return true
 	case mods&(ui.Ctrl|app.platform.cmd()) == 0:
 		return false
@@ -76,11 +77,11 @@ func (app *app) shortcutsTab() {
 		})
 	})
 	ui.Row().Style(style.Gap(space(2)), style.Align(style.Center), style.Padding(0, space(6), 0, space(6))).Children(func() {
-		caption(live(app, func() string { return app.keysNote })).Style(style.Grow(1), style.Shrink(1))
+		caption(app.keysNote).Style(style.Grow(1), style.Shrink(1))
 		ui.Button("Reset all shortcuts").Disabled(live(app, func() bool { return len(app.cfg.Keys) == 0 })).OnClick(app.do(func() {
 			app.keymap().reset()
 			app.keysChanged()
-			app.keysNote = ""
+			app.keysNote.Set("")
 		}))
 	})
 }
@@ -89,7 +90,7 @@ func (app *app) shortcutRow(cm *command) {
 	keys := func() string { return app.keymap().of(cm.id) }
 	ui.Row().Style(style.Gap(space(2)), style.Padding(space(0.5), 0), style.Align(style.Center)).Children(func() {
 		ui.Text(strings.TrimSuffix(cm.title, "…")).Style(style.Grow(1), style.Shrink(1), style.SingleLine(true))
-		ui.Show(live(app, func() bool { return app.recording == cm.id }),
+		ui.Show(func() bool { return app.recording.Get() == cm.id },
 			func() { app.keyRecorder(cm) },
 			func() {
 				part(app, keys, func(keys string) {
@@ -111,14 +112,14 @@ func (app *app) shortcutRow(cm *command) {
 			OnClick(app.do(func() {
 				app.keymap().assign(cm.id, "")
 				app.keysChanged()
-				app.keysNote = ""
+				app.keysNote.Set("")
 			}))
 		ui.Button("Reset").Label("Reset the shortcut of " + cm.title).Tooltip("Back to " + app.defaultKeysLabel(cm)).
 			Style(style.Invisible(live(app, func() bool { return !app.keymap().changed(cm.id) }))).
 			OnClick(app.do(func() {
 				app.keymap().reset(cm.id)
 				app.keysChanged()
-				app.keysNote = ""
+				app.keysNote.Set("")
 			}))
 	})
 }
@@ -138,8 +139,8 @@ func (app *app) keyRecorder(cm *command) {
 			return took
 		}).
 		OnFocus(func(in bool) {
-			if !in && app.recording == cm.id {
-				app.recording = ""
+			if !in && app.recording.Get() == cm.id {
+				app.recording.Set("")
 				app.changed()
 			}
 		}).

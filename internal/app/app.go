@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"maps"
 	"runtime"
 	"slices"
 	"strings"
@@ -56,7 +57,7 @@ type app struct {
 	// Dock.
 	shownWindow windowState
 	// inactive is set while another app is in front.
-	inactive bool
+	inactive *ui.Signal[bool]
 	// queue takes the updates of a window-less app when a test wants to
 	// run them on its own goroutine.
 	queue chan func()
@@ -73,7 +74,7 @@ type app struct {
 	askConfirm func(message, detail, button string, fn func())
 
 	repo    *gitx.Repo
-	repoErr string
+	repoErr *ui.Signal[string]
 	cmpr    comparison
 	commits commitList
 
@@ -91,11 +92,11 @@ type app struct {
 	grouped groupsCache
 
 	reviews   *continuity.Reviews
-	logOpen   bool
-	logTarget string
+	logOpen   *ui.Signal[bool]
+	logTarget *ui.Signal[string]
 	// logVersion is the overview version whose runs the log shows while
 	// logTarget is the overview, empty for the latest.
-	logVersion string
+	logVersion *ui.Signal[string]
 	logPct     *ui.Signal[float32]
 
 	perReview
@@ -114,10 +115,10 @@ type app struct {
 	scopePct *ui.Signal[float32]
 	mainPct  *ui.Signal[float32]
 	// groupsFolded holds the groups whose files the sidebar hides.
-	groupsFolded map[string]bool
+	groupsFolded *ui.Set[string]
 	md           *markdown.Options
 	codeColors   *editor.Theme
-	exportAgent  bool
+	exportAgent  *ui.Signal[bool]
 
 	settings     *settingsForm
 	compareForm  *compareForm
@@ -128,7 +129,7 @@ type app struct {
 	// once it shows: a picker button ("project" or "branch") or a list of
 	// the sidebars ("uncommitted", "commits" or "files"). pageFocus is set
 	// until the page takes the focus.
-	pageFocus     bool
+	pageFocus     *ui.Signal[bool]
 	focus         *ui.Signal[string]
 	shortcutsOpen *ui.Signal[bool]
 
@@ -140,41 +141,60 @@ type app struct {
 	platform  platform
 	palette   *uicommand.State
 	// recording is the command whose shortcut the settings record.
-	recording  string
+	recording  *ui.Signal[string]
 	keysFilter *ui.Signal[string]
-	keysNote   string
+	keysNote   *ui.Signal[string]
 	// saveErr is why the last write of a review or the settings failed;
 	// it clears once a later write works.
-	saveErr string
+	saveErr *ui.Signal[string]
 	// repoPrompts are the prompt files of the open repository that the
 	// last run used, and promptProblems the ones it could not use.
-	repoPrompts    review.Prompts
-	promptProblems []string
+	repoPrompts    *ui.Signal[review.Prompts]
+	promptProblems *ui.Signal[[]string]
 }
 
 // perReview is the state of the window for the review it shows. Leaving
-// the review replaces all of it, see leaveReview.
+// the review resets all of it, see leaveReview.
 type perReview struct {
-	nav     navigation
+	nav     *ui.Store[navigation]
 	scrolls map[string]*ui.ScrollState
-	reveal  *reveal
-	panel   sidePanel
+	reveal  *ui.Signal[*reveal]
+	panel   *ui.Signal[sidePanel]
 	// exportDone includes the resolved threads in the feedback, and
 	// savedPath is where the feedback was saved last.
-	exportDone bool
-	savedPath  string
+	exportDone *ui.Signal[bool]
+	savedPath  *ui.Signal[string]
 	// handedOver is the feedback the reviewer last copied or saved.
-	handedOver string
+	handedOver *ui.Signal[string]
 	// folded holds the files the reviewer folded or unfolded. The others
 	// are folded while they are viewed or big.
-	folded map[string]bool
+	folded *ui.Store[map[string]bool]
 }
 
 func newPerReview() perReview {
 	return perReview{
-		scrolls: map[string]*ui.ScrollState{},
-		folded:  map[string]bool{},
+		nav:        ui.NewStore(navigation{}),
+		scrolls:    map[string]*ui.ScrollState{},
+		reveal:     ui.NewSignal[*reveal](nil),
+		panel:      ui.NewSignal[sidePanel](nil),
+		exportDone: ui.NewSignal(false),
+		savedPath:  ui.NewSignal(""),
+		handedOver: ui.NewSignal(""),
+		folded:     ui.NewStore(map[string]bool{}),
 	}
+}
+
+// reset keeps the signals, which the views follow, and clears their
+// values.
+func (state *perReview) reset() {
+	state.nav.Set(navigation{})
+	state.scrolls = map[string]*ui.ScrollState{}
+	state.reveal.Set(nil)
+	state.panel.Set(nil)
+	state.exportDone.Set(false)
+	state.savedPath.Set("")
+	state.handedOver.Set("")
+	state.folded.Set(map[string]bool{})
 }
 
 // sidePanel is what the side panel shows: a panelThread, a panelQuestion
@@ -196,19 +216,19 @@ func (panelAsk) isSidePanel()      {}
 
 // threadID is the thread the side panel shows, or "".
 func (app *app) threadID() string {
-	id, _ := app.panel.(panelThread)
+	id, _ := app.panel.Get().(panelThread)
 	return string(id)
 }
 
 // questionID is the question walk the side panel shows, or "".
 func (app *app) questionID() string {
-	id, _ := app.panel.(panelQuestion)
+	id, _ := app.panel.Get().(panelQuestion)
 	return string(id)
 }
 
 // asking is the target of the new question the side panel asks, or nil.
 func (app *app) asking() *askTarget {
-	if target, ok := app.panel.(panelAsk); ok {
+	if target, ok := app.panel.Get().(panelAsk); ok {
 		return (*askTarget)(&target)
 	}
 	return nil
@@ -242,30 +262,41 @@ func newPerLoad() perLoad {
 
 func newApp(storage store.Store) *app {
 	app := &app{
-		store:         storage,
-		cfg:           storage.LoadConfig(),
-		version:       ui.NewSignal(0),
-		startAgent:    agent.Run,
-		perLoad:       newPerLoad(),
-		perReview:     newPerReview(),
-		reviews:       continuity.New(storage),
-		logPct:        ui.NewSignal[float32](logPercent),
-		drafts:        map[string]*ui.Signal[string]{},
-		logs:          map[*review.Review][]*logRun{},
-		groupsFolded:  map[string]bool{},
-		sidebarW:      ui.NewSignal[float32](sidebarWidth),
-		scopePct:      ui.NewSignal[float32](scopePercent),
-		mainPct:       ui.NewSignal[float32](mainPercent),
-		exportAgent:   true,
-		compareForm:   newCompareForm(),
-		projectsOpen:  ui.NewSignal(false),
-		branchesOpen:  ui.NewSignal(false),
-		branchQuery:   ui.NewSignal(""),
-		focus:         ui.NewSignal(""),
-		shortcutsOpen: ui.NewSignal(false),
-		palette:       uicommand.NewState(),
-		keysFilter:    ui.NewSignal(""),
-		platform:      platformOf(runtime.GOOS),
+		store:          storage,
+		cfg:            storage.LoadConfig(),
+		version:        ui.NewSignal(0),
+		startAgent:     agent.Run,
+		perLoad:        newPerLoad(),
+		perReview:      newPerReview(),
+		reviews:        continuity.New(storage),
+		logPct:         ui.NewSignal[float32](logPercent),
+		drafts:         map[string]*ui.Signal[string]{},
+		logs:           map[*review.Review][]*logRun{},
+		logOpen:        ui.NewSignal(false),
+		logTarget:      ui.NewSignal(""),
+		logVersion:     ui.NewSignal(""),
+		inactive:       ui.NewSignal(false),
+		repoErr:        ui.NewSignal(""),
+		pageFocus:      ui.NewSignal(false),
+		recording:      ui.NewSignal(""),
+		keysNote:       ui.NewSignal(""),
+		saveErr:        ui.NewSignal(""),
+		repoPrompts:    ui.NewSignalFunc(review.Prompts(nil), maps.Equal),
+		promptProblems: ui.NewSignalFunc([]string(nil), slices.Equal),
+		groupsFolded:   ui.NewSet[string](),
+		sidebarW:       ui.NewSignal[float32](sidebarWidth),
+		scopePct:       ui.NewSignal[float32](scopePercent),
+		mainPct:        ui.NewSignal[float32](mainPercent),
+		exportAgent:    ui.NewSignal(true),
+		compareForm:    newCompareForm(),
+		projectsOpen:   ui.NewSignal(false),
+		branchesOpen:   ui.NewSignal(false),
+		branchQuery:    ui.NewSignal(""),
+		focus:          ui.NewSignal(""),
+		shortcutsOpen:  ui.NewSignal(false),
+		palette:        uicommand.NewState(),
+		keysFilter:     ui.NewSignal(""),
+		platform:       platformOf(runtime.GOOS),
 	}
 	app.palette.Width, app.palette.Height = 600, 384
 	app.palette.Label, app.palette.Placeholder, app.palette.EmptyText = "Command palette", "Type a command", "No commands match"
@@ -306,10 +337,11 @@ func (app *app) async(fn func()) {
 func (app *app) openRepo(path string) {
 	repo, err := gitx.Open(path)
 	if err != nil {
-		app.repoErr = err.Error()
+		app.repoErr.Set(err.Error())
 		return
 	}
-	app.repo, app.repoErr = repo, ""
+	app.repo = repo
+	app.repoErr.Set("")
 	app.hideWelcome()
 	app.prompts(repo.Root)
 	app.watch(repo)
@@ -383,7 +415,9 @@ func (app *app) openCheckedOut(dirty bool) {
 
 // closeRepo goes back to the welcome screen.
 func (app *app) closeRepo() {
-	app.repo, app.repoPrompts, app.promptProblems = nil, nil, nil
+	app.repo = nil
+	app.repoPrompts.Set(nil)
+	app.promptProblems.Set(nil)
 	app.unwatch()
 	app.loader.reset()
 	app.perLoad = newPerLoad()
@@ -570,7 +604,7 @@ func (app *app) enterScope(scope gitx.Scope, rev *review.Review) {
 // Until they land the window keeps what it shows, under a spinner. A new
 // scope opens with its own review on its overview.
 func (app *app) load(scope gitx.Scope, fresh bool) {
-	rev, page := app.rev, app.nav.page
+	rev, page := app.rev, app.page()
 	if fresh {
 		rev, page = app.reviews.Of(app.repo.Root, scope), overview
 	}
@@ -675,7 +709,7 @@ func (app *app) settle(out continuity.Outcome) {
 	}
 	app.rev = out.Rev
 	if out.Err != nil {
-		app.saveErr = out.Err.Error()
+		app.saveErr.Set(out.Err.Error())
 	}
 }
 
@@ -801,8 +835,12 @@ func (app *app) listed(file string) bool {
 // setViewed marks the files viewed and folds them, or marks them not
 // viewed and unfolds them, except big files, which stay folded.
 func (app *app) setViewed(files []string, viewed bool) {
+	app.folded.Update(func(folded *map[string]bool) {
+		for _, f := range files {
+			delete(*folded, f)
+		}
+	})
 	for _, f := range files {
-		delete(app.folded, f)
 		app.rev.Viewed[f] = viewed
 	}
 	app.saveReview()
@@ -810,13 +848,17 @@ func (app *app) setViewed(files []string, viewed bool) {
 
 // isFolded reports whether the card of the file shows only its header.
 func (app *app) isFolded(file string) bool {
-	if folded, ok := app.folded[file]; ok {
+	if folded, ok := app.folded.Get()[file]; ok {
 		return folded
 	}
 	if diff := app.diffs[file]; diff != nil && diff.change.Additions+diff.change.Deletions > bigFileLines {
 		return true
 	}
 	return app.rev.Viewed[file]
+}
+
+func (app *app) setFolded(file string, folded bool) {
+	app.folded.Update(func(files *map[string]bool) { (*files)[file] = folded })
 }
 
 // groups are the groups the sidebar lists the files in. Callers must
@@ -966,7 +1008,7 @@ func (app *app) saveConfig() {
 // saved keeps the error of a write for the notice, or clears the notice
 // when the write worked.
 func (app *app) saved(err error) {
-	app.saveErr = errText(err)
+	app.saveErr.Set(errText(err))
 }
 
 func (app *app) scopeLabel() string {
@@ -982,7 +1024,7 @@ func (app *app) scopeLabel() string {
 
 func (app *app) openThread(id string) {
 	app.closeEmptyThread(id)
-	app.panel = panelThread(id)
+	app.panel.Set(panelThread(id))
 }
 
 // closeEmptyThread drops a thread the user opened and left without
@@ -1007,7 +1049,7 @@ func (app *app) closeEmptyThread(keep string) bool {
 // Then the caller saves the review.
 func (app *app) leaveReview() bool {
 	dropped := app.closeEmptyThread("")
-	app.perReview = newPerReview()
+	app.reset()
 	return dropped
 }
 

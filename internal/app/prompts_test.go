@@ -41,8 +41,8 @@ func TestRepoPromptFilesGoBeforeTheSettings(t *testing.T) {
 		t.Errorf("system prompt = %q", req.SystemPrompt)
 	}
 	want := []string{".agentdiff/prompts/followup.md: The follow-up question prompt has no block {{files}}. The block {{format}} is missing. The block {{question}} is missing."}
-	if !slices.Equal(app.promptProblems, want) {
-		t.Errorf("problems = %q", app.promptProblems)
+	if !slices.Equal(app.promptProblems.Get(), want) {
+		t.Errorf("problems = %q", app.promptProblems.Get())
 	}
 	tt := ui.NewTester(app.view, 1300, 1000)
 	tt.Frame()

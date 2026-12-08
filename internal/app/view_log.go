@@ -18,10 +18,10 @@ import (
 const logDetailMax = 20000
 
 func (app *app) logTargetLabel() string {
-	if app.logTarget == "" {
+	if app.logTarget.Get() == "" {
 		return "All runs"
 	}
-	switch kind, ok := app.rev.Resolve(app.logTarget); {
+	switch kind, ok := app.rev.Resolve(app.logTarget.Get()); {
 	case !ok:
 		return "Thread"
 	case kind == review.KindOverview:
@@ -29,15 +29,15 @@ func (app *app) logTargetLabel() string {
 		if len(versions) < 2 {
 			return "Overview"
 		}
-		index := slices.IndexFunc(versions, func(ov *review.Overview) bool { return ov.ID == app.logVersion })
+		index := slices.IndexFunc(versions, func(ov *review.Overview) bool { return ov.ID == app.logVersion.Get() })
 		if index < 0 {
 			index = len(versions) - 1
 		}
 		return "Overview: " + versionLabels(versions, app.rev.Overview)[index]
 	case kind == review.KindWalk:
-		return app.rev.WalkTitle(app.rev.Walk(app.logTarget))
+		return app.rev.WalkTitle(app.rev.Walk(app.logTarget.Get()))
 	}
-	return app.rev.Thread(app.logTarget).Anchor.Label()
+	return app.rev.Thread(app.logTarget.Get()).Anchor.Label()
 }
 
 // usageLabel is what the runs in the log panel spent, and its tooltip.
@@ -108,12 +108,12 @@ func (app *app) logUsage() (agent.Usage, bool) {
 // inLog reports whether the log panel shows run r.
 func (app *app) inLog(run *logRun) bool {
 	switch {
-	case app.logTarget == "":
+	case app.logTarget.Get() == "":
 		return true
-	case run.info.Target != app.logTarget:
+	case run.info.Target != app.logTarget.Get():
 		return false
-	case app.logTarget == review.TargetOverview:
-		return app.runOfVersion(run.info.Started, app.logVersion)
+	case app.logTarget.Get() == review.TargetOverview:
+		return app.runOfVersion(run.info.Started, app.logVersion.Get())
 	}
 	return true
 }

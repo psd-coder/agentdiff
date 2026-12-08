@@ -66,7 +66,7 @@ func newTestApp(t *testing.T) *app {
 	t.Cleanup(app.streams.Wait)
 	app.openRepo(fixtureRepo(t))
 	if app.repo == nil {
-		t.Fatalf("open: %s", app.repoErr)
+		t.Fatalf("open: %s", app.repoErr.Get())
 	}
 	return app
 }
@@ -135,8 +135,8 @@ func TestOverviewAndGroups(t *testing.T) {
 	if err := tt.Click("Review group"); err != nil {
 		t.Fatal(err)
 	}
-	if app.nav.page != (page{kindGroup, "Cache keys"}) {
-		t.Errorf("page = %q", app.nav.page.String())
+	if app.page() != (page{kindGroup, "Cache keys"}) {
+		t.Errorf("page = %q", app.page().String())
 	}
 	tt.Advance(time.Second)
 	snapshot(t, tt, "group")
@@ -154,7 +154,7 @@ func TestOverviewAndGroups(t *testing.T) {
 
 func TestCommentOnFileAndExport(t *testing.T) {
 	app := newTestApp(t)
-	app.nav.page = page{kindFile, "cache/cache.go"}
+	app.goTo(page{kindFile, "cache/cache.go"})
 	tt := ui.NewTester(app.view, 1300, 800)
 	tt.Frame()
 	if err := tt.Click("Comment on file"); err != nil {
@@ -176,7 +176,7 @@ func TestCommentOnFileAndExport(t *testing.T) {
 	if !strings.Contains(got, "## cache/cache.go (file-level)\nKeep keys case-sensitive.") {
 		t.Errorf("feedback =\n%s", got)
 	}
-	app.nav.page = page{kind: kindFeedback}
+	app.goTo(page{kind: kindFeedback})
 	app.changed()
 	tt.Frame()
 	if err := tt.Click("Copy feedback"); err != nil {
@@ -205,7 +205,7 @@ func TestWindowStateMarksFeedbackNotHandedOver(t *testing.T) {
 	if !app.windowState().edited {
 		t.Fatal("a comment not copied yet is not marked")
 	}
-	app.nav.page = page{kind: kindFeedback}
+	app.goTo(page{kind: kindFeedback})
 	tt := ui.NewTester(app.view, 1300, 800)
 	if err := tt.Click("Copy feedback"); err != nil {
 		t.Fatal(err)
@@ -224,7 +224,7 @@ func TestWindowStateMarksFeedbackNotHandedOver(t *testing.T) {
 func TestResultStaysUnseenWhileInactive(t *testing.T) {
 	app := newTestApp(t)
 	tt := ui.NewTester(app.view, 1300, 800)
-	app.inactive = true
+	app.inactive.Set(true)
 	if app.onScreen(app.rev, review.TargetOverview) {
 		t.Fatal("the overview counts as seen while another app is in front")
 	}
@@ -234,7 +234,7 @@ func TestResultStaysUnseenWhileInactive(t *testing.T) {
 	if got := app.windowState().unseen; got != 1 {
 		t.Fatalf("unseen while inactive = %d, want 1", got)
 	}
-	app.inactive = false
+	app.inactive.Set(false)
 	app.changed()
 	tt.Frame()
 	if got := app.windowState().unseen; got != 0 {
@@ -249,7 +249,7 @@ func TestWalkMoreMenu(t *testing.T) {
 	walk := addWalk(app.rev, "", 0, "")
 	walk.Content = &review.Walkthrough{Summary: "Inside Get.", Steps: []review.Step{{ID: "s1", Title: "ToLower call", Text: "Uses strings."}}}
 	walk.Agent, walk.Generated = agent.Claude, time.Now()
-	app.nav.goTo(page{kindWalk, walk.ID})
+	app.goTo(page{kindWalk, walk.ID})
 	tt := ui.NewTester(app.view, 1300, 800)
 	if err := tt.Click("More"); err != nil {
 		t.Fatal(err)
@@ -331,7 +331,7 @@ func TestPartContextMenuDiscusses(t *testing.T) {
 
 func TestLineThreadAnnotation(t *testing.T) {
 	app := newTestApp(t)
-	app.nav.page = page{kindFile, "cache/cache.go"}
+	app.goTo(page{kindFile, "cache/cache.go"})
 	app.lineThread("cache/cache.go", lineRange(5, 5))
 	th := app.rev.Thread(app.threadID())
 	if th.Anchor.Quote != "\treturn strings.ToLower(key)" || th.Anchor.Label() != "cache/cache.go:6 (+)" {
@@ -901,8 +901,9 @@ func TestAgentLog(t *testing.T) {
 		t.Fatal(err)
 	}
 	app.cfg.SetAgent(agent.Config{Provider: agent.Claude, Command: []string{bin}})
+	app.queue = make(chan func(), 64)
 	app.generateOverview()
-	waitForExit(t, app.store, app.repo.Root, app.scope)
+	settled(t, app, app.rev)
 
 	reopened := newApp(app.store)
 	reopened.openRepo(app.repo.Root)
@@ -929,21 +930,6 @@ func TestAgentLog(t *testing.T) {
 		}
 	}
 	snapshot(t, tt, "log")
-}
-
-func waitForExit(t *testing.T, storage store.Store, repo string, scope gitx.Scope) {
-	t.Helper()
-	deadline := time.Now().Add(5 * time.Second)
-	for time.Now().Before(deadline) {
-		if runs := storage.Runs(repo, scope); len(runs) == 1 {
-			entries, _ := storage.ReadRun(repo, scope, runs[0].ID)
-			if count := len(entries); count > 0 && entries[count-1].Kind == agent.LogExit {
-				return
-			}
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
-	t.Fatal("the run did not finish")
 }
 
 func TestScopeSwitchKeepsReview(t *testing.T) {
@@ -1417,8 +1403,8 @@ func TestWalkthrough(t *testing.T) {
 		t.Fatal(err)
 	}
 	walk := app.rev.Walks[0]
-	if walk.Parent != app.rev.Overview.ID || walk.StepID != stepAt(app.rev, "", 0) || app.nav.page != (page{kindWalk, walk.ID}) {
-		t.Fatalf("walk = %+v, page %q", walk, app.nav.page.String())
+	if walk.Parent != app.rev.Overview.ID || walk.StepID != stepAt(app.rev, "", 0) || app.page() != (page{kindWalk, walk.ID}) {
+		t.Fatalf("walk = %+v, page %q", walk, app.page().String())
 	}
 	pump(t, app, "the deeper walkthrough", func() bool { return app.runner.run(app.rev, walk.ID) == nil })
 	if walk.Err != "" || walk.Sessions[agent.Claude] != "child" || walk.Content == nil || walk.Content.Steps[0].Title != "ToLower call" {
@@ -1438,8 +1424,8 @@ func TestWalkthrough(t *testing.T) {
 	if err := tt.Click("cache/cache.go:6 (+)"); err != nil {
 		t.Fatal(err)
 	}
-	if app.nav.page != (page{kindFile, "cache/cache.go"}) {
-		t.Errorf("page = %q", app.nav.page.String())
+	if app.page() != (page{kindFile, "cache/cache.go"}) {
+		t.Errorf("page = %q", app.page().String())
 	}
 	if selection, ok := app.diffs["cache/cache.go"].state.SelectedLines(); !ok || selection.Start != 5 || selection.End != 5 {
 		t.Errorf("selection = %+v, %v", selection, ok)
@@ -1566,7 +1552,7 @@ func TestThreadRowShowsWhetherTheLatestAnswerFailed(t *testing.T) {
 			app := newTestApp(t)
 			th := app.rev.AddThread(review.Anchor{Kind: review.AnchorGeneral})
 			th.Messages = []review.Message{{Role: review.RoleUser, Text: "Why?"}, {Role: review.RoleAgent, Err: tc.err}}
-			app.nav.goTo(page{kind: kindThreads})
+			app.goTo(page{kind: kindThreads})
 			tt := ui.NewTester(app.view, 1300, 800)
 			tt.Frame()
 			if !tt.HasText("Why?") {
@@ -1614,20 +1600,20 @@ func TestDeleteOpenWalkLeavesNoHistory(t *testing.T) {
 	app := newTestApp(t)
 	parent := addWalk(app.rev, "", 0, "")
 	child := addWalk(app.rev, parent.ID, 0, "")
-	app.nav.goTo(page{kindFile, "cache/cache.go"})
-	app.nav.goTo(page{kindWalk, parent.ID})
-	app.nav.goTo(page{kindWalk, child.ID})
+	app.goTo(page{kindFile, "cache/cache.go"})
+	app.goTo(page{kindWalk, parent.ID})
+	app.goTo(page{kindWalk, child.ID})
 	app.deleteWalk(child)
-	if app.nav.page != (page{kindWalk, parent.ID}) || slices.Contains(app.nav.history, page{kindWalk, child.ID}) {
-		t.Fatalf("page %+v, history %+v", app.nav.page, app.nav.history)
+	if app.page() != (page{kindWalk, parent.ID}) || slices.Contains(app.nav.Get().history, page{kindWalk, child.ID}) {
+		t.Fatalf("page %+v, history %+v", app.page(), app.nav.Get().history)
 	}
 	tt := ui.NewTester(app.view, 1300, 800)
 	tt.Frame()
 	if err := tt.Click("Back"); err != nil {
 		t.Fatalf("%v; texts %q", err, tt.Texts())
 	}
-	if app.nav.page != (page{kindFile, "cache/cache.go"}) {
-		t.Errorf("back opened %+v", app.nav.page)
+	if app.page() != (page{kindFile, "cache/cache.go"}) {
+		t.Errorf("back opened %+v", app.page())
 	}
 }
 
@@ -1637,20 +1623,20 @@ func TestDeleteWalkForgetsItsPagesInHistory(t *testing.T) {
 	app := newTestApp(t)
 	parent := addWalk(app.rev, "", 0, "")
 	child := addWalk(app.rev, parent.ID, 0, "")
-	app.nav.goTo(page{kindFile, "cache/cache.go"})
-	app.nav.goTo(page{kindWalk, parent.ID})
-	app.nav.goTo(page{kindWalk, child.ID})
-	app.nav.goTo(page{kindWalk, parent.ID})
+	app.goTo(page{kindFile, "cache/cache.go"})
+	app.goTo(page{kindWalk, parent.ID})
+	app.goTo(page{kindWalk, child.ID})
+	app.goTo(page{kindWalk, parent.ID})
 	app.deleteWalk(parent)
-	if app.nav.page != overview || !slices.Equal(app.nav.history, []page{overview, {kindFile, "cache/cache.go"}}) {
-		t.Fatalf("page %+v, history %+v", app.nav.page, app.nav.history)
+	if app.page() != overview || !slices.Equal(app.nav.Get().history, []page{overview, {kindFile, "cache/cache.go"}}) {
+		t.Fatalf("page %+v, history %+v", app.page(), app.nav.Get().history)
 	}
 	tt := ui.NewTester(app.view, 1300, 800)
 	if err := tt.Click("Back"); err != nil {
 		t.Fatal(err)
 	}
-	if app.nav.page != (page{kindFile, "cache/cache.go"}) {
-		t.Errorf("back opened %+v", app.nav.page)
+	if app.page() != (page{kindFile, "cache/cache.go"}) {
+		t.Errorf("back opened %+v", app.page())
 	}
 }
 
@@ -1658,20 +1644,20 @@ func TestDeleteWalkForgetsItsPagesInHistory(t *testing.T) {
 func TestToolbarBackAndForward(t *testing.T) {
 	app := newTestApp(t)
 	tt := ui.NewTester(app.view, 1300, 800)
-	app.nav.goTo(page{kind: kindAll})
+	app.goTo(page{kind: kindAll})
 	app.changed()
 	tt.Frame()
 	if err := tt.Click("Back"); err != nil {
 		t.Fatal(err)
 	}
-	if app.nav.page != overview {
-		t.Fatalf("Back opened %+v", app.nav.page)
+	if app.page() != overview {
+		t.Fatalf("Back opened %+v", app.page())
 	}
 	if err := tt.Click("Forward"); err != nil {
 		t.Fatal(err)
 	}
-	if app.nav.page != (page{kind: kindAll}) {
-		t.Errorf("Forward opened %+v", app.nav.page)
+	if app.page() != (page{kind: kindAll}) {
+		t.Errorf("Forward opened %+v", app.page())
 	}
 }
 
@@ -1687,8 +1673,8 @@ func TestBackFromSnippet(t *testing.T) {
 	app.scrollOf("overview").ScrollTo(0, 400)
 	tt.Frame()
 	app.openRef(steps[3].Refs[0])
-	if app.nav.page != (page{kindFile, "cache/cache.go"}) {
-		t.Fatalf("page = %q", app.nav.page.String())
+	if app.page() != (page{kindFile, "cache/cache.go"}) {
+		t.Fatalf("page = %q", app.page().String())
 	}
 	app.changed()
 	tt.Frame()
@@ -1696,8 +1682,8 @@ func TestBackFromSnippet(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if app.nav.page != overview {
-		t.Errorf("page = %q", app.nav.page.String())
+	if app.page() != overview {
+		t.Errorf("page = %q", app.page().String())
 	}
 	if offset := app.scrollOf("overview").Y(); offset != 400 {
 		t.Errorf("overview scrolled to %v, want 400", offset)
@@ -1719,8 +1705,8 @@ func TestQuestionPanel(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if !tt.HasText("About: Lower-case keys") || app.nav.page != overview {
-		t.Fatalf("panel not open; page %q", app.nav.page.String())
+	if !tt.HasText("About: Lower-case keys") || app.page() != overview {
+		t.Fatalf("panel not open; page %q", app.page().String())
 	}
 	app.queue = make(chan func(), 64)
 	app.changed()
@@ -1728,8 +1714,8 @@ func TestQuestionPanel(t *testing.T) {
 	tt.Frame()
 	tt.Key(ui.Cmd, ui.KeyEnter)
 	walk := app.rev.Walk(app.questionID())
-	if walk == nil || walk.Question != "Why lower-case?" || walk.StepID != stepAt(app.rev, "", 0) || app.nav.page != overview {
-		t.Fatalf("question = %+v, page %q", walk, app.nav.page.String())
+	if walk == nil || walk.Question != "Why lower-case?" || walk.StepID != stepAt(app.rev, "", 0) || app.page() != overview {
+		t.Fatalf("question = %+v, page %q", walk, app.page().String())
 	}
 	pump(t, app, "the answer", func() bool { return !app.busy(walk.ID) })
 	tt.Frame()
@@ -1752,7 +1738,7 @@ func TestQuestionPanel(t *testing.T) {
 	snapshot(t, tt, "question")
 
 	app.closeQuestion()
-	app.nav.goTo(page{kind: kindThreads})
+	app.goTo(page{kind: kindThreads})
 	app.changed()
 	tt.Frame()
 	if !tt.HasText("1 follow-ups") && !tt.HasText("Jan") {
@@ -1832,8 +1818,8 @@ func TestArchiveDropsSavedNote(t *testing.T) {
 	app := newTestApp(t)
 	app.rev.Overview = &review.Overview{ID: "ov", Agent: agent.Claude, Generated: time.Now(), Markdown: "x"}
 	app.saveReview()
-	app.savedPath = "/tmp/feedback.md"
-	app.nav.page = page{kind: kindFeedback}
+	app.savedPath.Set("/tmp/feedback.md")
+	app.goTo(page{kind: kindFeedback})
 	tt := ui.NewTester(app.view, 1400, 900)
 	tt.Frame()
 	if !tt.HasText("Saved to /tmp/feedback.md") {
@@ -1851,11 +1837,12 @@ func TestArchiveDropsSavedNote(t *testing.T) {
 // them out and shows no "Saved to" note.
 func TestStartOverResetsExport(t *testing.T) {
 	app := newTestApp(t)
-	app.exportDone, app.savedPath = true, "/tmp/feedback.md"
-	app.nav.page = page{kind: kindFeedback}
+	app.exportDone.Set(true)
+	app.savedPath.Set("/tmp/feedback.md")
+	app.goTo(page{kind: kindFeedback})
 	app.startOver()
-	if app.exportDone || app.savedPath != "" || app.nav.page != overview {
-		t.Errorf("after Start Over: resolved %v, saved %q, page %q", app.exportDone, app.savedPath, app.nav.page.String())
+	if app.exportDone.Get() || app.savedPath.Get() != "" || app.page() != overview {
+		t.Errorf("after Start Over: resolved %v, saved %q, page %q", app.exportDone.Get(), app.savedPath.Get(), app.page().String())
 	}
 }
 
@@ -1864,10 +1851,10 @@ func TestStartOverResetsExport(t *testing.T) {
 func TestScopeSwitchKeepsGroupsFolded(t *testing.T) {
 	app := newTestApp(t)
 	id := app.groupID(0)
-	app.groupsFolded[id] = true
+	app.groupsFolded.Add(id)
 	app.setScope(gitx.Scope{Kind: gitx.ScopeCommit, Commit: "HEAD"})
 	app.setScope(gitx.Scope{Kind: gitx.ScopeUncommitted})
-	if !app.groupsFolded[id] {
+	if !app.groupsFolded.Has(id) {
 		t.Errorf("group %q opened again after a scope switch", id)
 	}
 }
@@ -1898,7 +1885,7 @@ func TestSidePanelShowsOne(t *testing.T) {
 func TestLeavingReviewDropsEmptyThread(t *testing.T) {
 	app := newTestApp(t)
 	first := app.rev
-	app.nav.page = page{kindFile, "cache/cache.go"}
+	app.goTo(page{kindFile, "cache/cache.go"})
 	app.lineThread("cache/cache.go", lineRange(5, 5))
 	app.saveReview()
 	app.setScope(gitx.Scope{Kind: gitx.ScopeCommit, Commit: "HEAD"})
@@ -2019,14 +2006,14 @@ func TestKeyboardNavigation(t *testing.T) {
 	tt.Frame()
 
 	app.stepFile(1)
-	first := app.nav.page
+	first := app.page()
 	app.stepFile(1)
-	second := app.nav.page
+	second := app.page()
 	app.stepFile(1)
-	if first != (page{kindFile, "api/handler.go"}) || second != (page{kindFile, "cache/cache.go"}) || app.nav.page != second {
-		t.Errorf("files: %v, %v, then %v", first, second, app.nav.page)
+	if first != (page{kindFile, "api/handler.go"}) || second != (page{kindFile, "cache/cache.go"}) || app.page() != second {
+		t.Errorf("files: %v, %v, then %v", first, second, app.page())
 	}
-	app.nav.goTo(page{kind: kindFeedback})
+	app.goTo(page{kind: kindFeedback})
 
 	app.newThread(review.Anchor{Kind: review.AnchorFile, File: "cache/cache.go"})
 	app.rev.Thread(app.threadID()).Messages = []review.Message{{Role: review.RoleUser, Text: "x"}}
@@ -2034,17 +2021,17 @@ func TestKeyboardNavigation(t *testing.T) {
 	app.changed()
 	tt.Frame()
 	tt.Key(0, ui.KeyEscape)
-	if app.threadID() != "" || !app.logOpen {
-		t.Errorf("Escape: thread %q, log %v", app.threadID(), app.logOpen)
+	if app.threadID() != "" || !app.logOpen.Get() {
+		t.Errorf("Escape: thread %q, log %v", app.threadID(), app.logOpen.Get())
 	}
 	tt.Frame()
 	tt.Key(0, ui.KeyEscape)
-	if app.logOpen {
+	if app.logOpen.Get() {
 		t.Error("Escape left the log open")
 	}
 	tt.Key(0, ui.KeyBack)
-	if app.nav.page != second {
-		t.Errorf("mouse back = %q", app.nav.page.String())
+	if app.page() != second {
+		t.Errorf("mouse back = %q", app.page().String())
 	}
 
 	seen := map[string]string{}
@@ -2209,8 +2196,8 @@ func TestFlatFiles(t *testing.T) {
 		t.Errorf("flat: %q", tt.Texts())
 	}
 	app.stepFile(1)
-	if app.nav.page != (page{kindFile, "api/handler.go"}) {
-		t.Errorf("first file in flat order: %q", app.nav.page.String())
+	if app.page() != (page{kindFile, "api/handler.go"}) {
+		t.Errorf("first file in flat order: %q", app.page().String())
 	}
 }
 
@@ -2229,7 +2216,7 @@ func TestFlatFileRows(t *testing.T) {
 	app.cfg.FlatFiles = true
 	app.sidebarW.Set(220)
 	app.runOn("mark-viewed", "api/handler.go")
-	app.nav.goTo(page{kindFile, "cache/cache.go"})
+	app.goTo(page{kindFile, "cache/cache.go"})
 	tt := ui.NewTester(app.view, 1300, 800)
 	tt.Frame()
 	if row, ok := tt.Find("README.md"); ok {
@@ -2262,8 +2249,8 @@ func TestFlatFileRows(t *testing.T) {
 	tt.Key(0, ui.KeyW)
 	tt.Frame()
 	snapshot(t, tt, "flat-files-narrow-typed")
-	if app.nav.page != (page{kindFile, dir + "/" + name}) {
-		t.Errorf("typing the name chose %q", app.nav.page.String())
+	if app.page() != (page{kindFile, dir + "/" + name}) {
+		t.Errorf("typing the name chose %q", app.page().String())
 	}
 }
 
@@ -2282,7 +2269,7 @@ func shows(tt *ui.Tester, text string) bool { return slices.Contains(tt.Texts(),
 // Shift+click.
 func TestSelectLineRange(t *testing.T) {
 	app := newTestApp(t)
-	app.nav.page = page{kindFile, "api/handler.go"}
+	app.goTo(page{kindFile, "api/handler.go"})
 	tt := ui.NewTester(app.view, 1300, 800)
 	tt.Frame()
 	if !tt.HasText("Click a line number, then Shift+click another to select a range") {
@@ -2318,7 +2305,7 @@ func TestSelectLineRange(t *testing.T) {
 	tt.Frame()
 	check("+")
 
-	app.panel = nil
+	app.panel.Set(nil)
 	app.changed()
 	tt.Frame()
 	sel()
@@ -2335,7 +2322,7 @@ func TestViewedFiles(t *testing.T) {
 	app.rev.Overview = &review.Overview{ID: "ov", Markdown: "x", Groups: []review.Group{
 		{Title: "Cache keys", Files: []string{"cache/cache.go"}}, {Title: "API", Files: []string{"api/handler.go"}},
 	}}
-	app.nav.page = page{kindGroup, "Cache keys"}
+	app.goTo(page{kindGroup, "Cache keys"})
 	tt := ui.NewTester(app.view, 1300, 800)
 	tt.Frame()
 	if err := tt.Click("Mark all as viewed"); err != nil {
@@ -2354,12 +2341,12 @@ func TestViewedFiles(t *testing.T) {
 		t.Errorf("hidden: %q", tt.Texts())
 	}
 	app.stepFile(1)
-	if app.nav.page != (page{kindFile, "api/handler.go"}) {
-		t.Errorf("next file skips the hidden one: %q", app.nav.page.String())
+	if app.page() != (page{kindFile, "api/handler.go"}) {
+		t.Errorf("next file skips the hidden one: %q", app.page().String())
 	}
 
 	// On a group page, a file marked viewed leaves the sidebar.
-	app.nav.goTo(page{kindGroup, "API"})
+	app.goTo(page{kindGroup, "API"})
 	app.changed()
 	tt.Frame()
 	if err := tt.Click("Viewed"); err != nil {
@@ -2372,7 +2359,7 @@ func TestViewedFiles(t *testing.T) {
 	app.rev.Viewed["api/handler.go"] = false
 
 	// The open file leaves the sidebar too when it is marked viewed.
-	app.nav.goTo(page{kindFile, "api/handler.go"})
+	app.goTo(page{kindFile, "api/handler.go"})
 	app.changed()
 	tt.Frame()
 	if err := tt.Click("Viewed"); err != nil {
@@ -2386,8 +2373,8 @@ func TestViewedFiles(t *testing.T) {
 	// Previous file steps from the hidden open file.
 	app.rev.Viewed["cache/cache.go"] = false
 	app.stepFile(-1)
-	if app.nav.page != (page{kindFile, "cache/cache.go"}) {
-		t.Errorf("previous file: %q", app.nav.page.String())
+	if app.page() != (page{kindFile, "cache/cache.go"}) {
+		t.Errorf("previous file: %q", app.page().String())
 	}
 	app.rev.Viewed["cache/cache.go"] = true
 	app.changed()
@@ -2419,15 +2406,15 @@ func TestGroupItem(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if app.nav.page != (page{kindGroup, "Cache keys"}) {
-		t.Fatalf("page = %q", app.nav.page.String())
+	if app.page() != (page{kindGroup, "Cache keys"}) {
+		t.Fatalf("page = %q", app.page().String())
 	}
 	if err := tt.Click("Hide files"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if app.nav.page != (page{kindGroup, "Cache keys"}) || shows(tt, "cache.go") || !shows(tt, "handler.go") {
-		t.Errorf("hidden: %q, %q", app.nav.page.String(), tt.Texts())
+	if app.page() != (page{kindGroup, "Cache keys"}) || shows(tt, "cache.go") || !shows(tt, "handler.go") {
+		t.Errorf("hidden: %q, %q", app.page().String(), tt.Texts())
 	}
 	tt.Key(0, ui.KeyRight)
 	tt.Frame()
@@ -2509,19 +2496,19 @@ func TestFocusAndShortcuts(t *testing.T) {
 
 	// Focus Files opens the first file, in the list of files only.
 	click("Focus Files")
-	if !tt.Focused("Files") || app.nav.page != (page{kindFile, "api/handler.go"}) {
-		t.Errorf("files sidebar: focused %v, page %q", tt.Focused("Files"), app.nav.page.String())
+	if !tt.Focused("Files") || app.page() != (page{kindFile, "api/handler.go"}) {
+		t.Errorf("files sidebar: focused %v, page %q", tt.Focused("Files"), app.page().String())
 	}
 	tt.Key(0, ui.KeyUp)
 	tt.Frame()
-	if app.nav.page != (page{kindGroup, "api"}) {
-		t.Errorf("Up in the files sidebar: %q", app.nav.page.String())
+	if app.page() != (page{kindGroup, "api"}) {
+		t.Errorf("Up in the files sidebar: %q", app.page().String())
 	}
 	// It keeps the file open.
-	app.nav.goTo(page{kindFile, "cache/cache.go"})
+	app.goTo(page{kindFile, "cache/cache.go"})
 	click("Focus Files")
-	if app.nav.page != (page{kindFile, "cache/cache.go"}) {
-		t.Errorf("open file: %q", app.nav.page.String())
+	if app.page() != (page{kindFile, "cache/cache.go"}) {
+		t.Errorf("open file: %q", app.page().String())
 	}
 	click("Focus Changes")
 	if !tt.Focused("Uncommitted changes") {
@@ -2550,7 +2537,7 @@ func TestFocusAndShortcuts(t *testing.T) {
 // apply on the page show, and the ones used last come first.
 func TestCommandPalette(t *testing.T) {
 	app := newTestApp(t)
-	app.nav.page = page{kindFile, "api/handler.go"}
+	app.goTo(page{kindFile, "api/handler.go"})
 	tt := ui.NewTester(app.view, 1300, 800)
 	tt.Frame()
 	open := func() {
@@ -2604,8 +2591,8 @@ func TestCommandPalette(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if app.palette.Open.Peek() || !app.logOpen {
-		t.Fatalf("open = %v, log = %v", app.palette.Open.Peek(), app.logOpen)
+	if app.palette.Open.Peek() || !app.logOpen.Get() {
+		t.Fatalf("open = %v, log = %v", app.palette.Open.Peek(), app.logOpen.Get())
 	}
 	open()
 	if got := titles(); got[0] != "Agent Log" {
@@ -2636,11 +2623,11 @@ func TestCommandPalette(t *testing.T) {
 	// Escape closes the palette, and only it.
 	tt.Key(0, ui.KeyEscape)
 	tt.Frame()
-	if app.palette.Open.Peek() || !app.logOpen {
-		t.Errorf("Escape: open = %v, log = %v", app.palette.Open.Peek(), app.logOpen)
+	if app.palette.Open.Peek() || !app.logOpen.Get() {
+		t.Errorf("Escape: open = %v, log = %v", app.palette.Open.Peek(), app.logOpen.Get())
 	}
 
-	app.nav.goTo(overview)
+	app.goTo(overview)
 	app.changed()
 	tt.Frame()
 	open()
@@ -2697,7 +2684,7 @@ func TestWelcomeList(t *testing.T) {
 // bar and the saved config take them, and the commands run by them.
 func TestShortcutSettings(t *testing.T) {
 	app := newTestApp(t)
-	app.nav.page = page{kindFile, "api/handler.go"}
+	app.goTo(page{kindFile, "api/handler.go"})
 	tt := ui.NewTester(app.view, 1300, 800)
 	app.openSettings()
 	app.settings.tab.Set(shortcutsTab)
@@ -2725,7 +2712,7 @@ func TestShortcutSettings(t *testing.T) {
 		}
 		st.Frame()
 		st.Frame()
-		if app.recording == "" {
+		if app.recording.Get() == "" {
 			t.Fatalf("%s: not recording", filter)
 		}
 	}
@@ -2742,14 +2729,14 @@ func TestShortcutSettings(t *testing.T) {
 	st.Key(ui.Cmd|ui.Shift, ui.KeyY)
 	st.Frame()
 	if !st.HasText("⇧⌘Y moved from Refresh to Mark File as Viewed.") {
-		t.Errorf("move note: %q", app.keysNote)
+		t.Errorf("move note: %q", app.keysNote.Get())
 	}
 
 	startRecording("refresh", "None")
 	st.Key(ui.Cmd, ui.KeyC)
 	st.Frame()
 	if !st.HasText("⌘C is taken by Copy, which you cannot change.") {
-		t.Errorf("taken note: %q", app.keysNote)
+		t.Errorf("taken note: %q", app.keysNote.Get())
 	}
 	if got := app.keymap().assign("refresh", "CmdOrCtrl+Enter"); got.kind != assignTaken {
 		t.Errorf("a fixed key: %+v", got)
@@ -2768,8 +2755,8 @@ func TestShortcutSettings(t *testing.T) {
 	// Escape cancels the recording and keeps the window.
 	st.Key(0, ui.KeyEscape)
 	st.Frame()
-	if app.recording != "" || app.settings == nil {
-		t.Errorf("Escape: recording %q, settings %v", app.recording, app.settings)
+	if app.recording.Get() != "" || app.settings == nil {
+		t.Errorf("Escape: recording %q, settings %v", app.recording.Get(), app.settings)
 	}
 
 	// The focus moving away cancels the recording.
@@ -2779,8 +2766,8 @@ func TestShortcutSettings(t *testing.T) {
 	}
 	st.Frame()
 	st.Frame()
-	if app.recording != "" {
-		t.Errorf("focus away: recording %q", app.recording)
+	if app.recording.Get() != "" {
+		t.Errorf("focus away: recording %q", app.recording.Get())
 	}
 
 	// A menu bar shortcut pressed while recording is the recorded one.
@@ -2854,8 +2841,8 @@ func TestScopeShowsAtOnce(t *testing.T) {
 		t.Fatalf("scope %+v, chosen %+v, switching %v", app.scope, app.chosen, app.loader.switching())
 	}
 	waitLoad(t, app, "the commit")
-	if app.scope != commit || app.nav.page != overview {
-		t.Errorf("scope %+v, page %q", app.scope, app.nav.page.String())
+	if app.scope != commit || app.page() != overview {
+		t.Errorf("scope %+v, page %q", app.scope, app.page().String())
 	}
 }
 
@@ -2975,13 +2962,13 @@ func TestOverlayFocus(t *testing.T) {
 	// From the list of files, Cmd+1 moves the focus to the page.
 	menu("focus-files")
 	menu("go-overview")
-	if tt.Focused("Files") || app.nav.page != overview {
-		t.Fatalf("files focused %v, page %q", tt.Focused("Files"), app.nav.page.String())
+	if tt.Focused("Files") || app.page() != overview {
+		t.Fatalf("files focused %v, page %q", tt.Focused("Files"), app.page().String())
 	}
 	tt.Key(0, ui.KeyDown)
 	tt.Frame()
-	if app.nav.page != overview {
-		t.Errorf("Down moved the sidebar to %q", app.nav.page.String())
+	if app.page() != overview {
+		t.Errorf("Down moved the sidebar to %q", app.page().String())
 	}
 }
 
@@ -3009,8 +2996,8 @@ func TestReviewGroupOnHover(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if app.nav.page != (page{kindGroup, "Cache keys"}) {
-		t.Errorf("page %q", app.nav.page.String())
+	if app.page() != (page{kindGroup, "Cache keys"}) {
+		t.Errorf("page %q", app.page().String())
 	}
 }
 
@@ -3026,18 +3013,18 @@ func TestFocusPage(t *testing.T) {
 		tt.Frame()
 		tt.Frame()
 	}
-	app.nav.goTo(overview)
+	app.goTo(overview)
 	run("focus-files")
-	want := app.nav.page
+	want := app.page()
 	run("focus-page")
 	app.changed()
 	tt.Key(0, ui.KeyDown)
 	tt.Frame()
-	if tt.Focused("Files") || app.nav.page != want {
-		t.Errorf("overview: files focused %v, page %q", tt.Focused("Files"), app.nav.page.String())
+	if tt.Focused("Files") || app.page() != want {
+		t.Errorf("overview: files focused %v, page %q", tt.Focused("Files"), app.page().String())
 	}
 
-	app.nav.goTo(page{kindFile, "api/handler.go"})
+	app.goTo(page{kindFile, "api/handler.go"})
 	run("focus-files")
 	run("focus-page")
 	if tt.Focused("Files") || !tt.Focused("New text") {
@@ -3058,8 +3045,8 @@ func TestAllFiles(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Advance(time.Second)
-	if app.nav.page != (page{kind: kindAll}) {
-		t.Fatalf("page %q", app.nav.page.String())
+	if app.page() != (page{kind: kindAll}) {
+		t.Fatalf("page %q", app.page().String())
 	}
 	snapshot(t, tt, "all-files")
 	var ys []float32
@@ -3093,7 +3080,7 @@ func TestAllFiles(t *testing.T) {
 // it when the mark goes, and folds it on a click.
 func TestFoldFileCards(t *testing.T) {
 	app := newTestApp(t)
-	app.nav.goTo(page{kind: kindAll})
+	app.goTo(page{kind: kindAll})
 	tt := ui.NewTester(app.view, 1300, 800)
 	tt.Advance(time.Second)
 	diffs := func() int { return strings.Count(strings.Join(tt.Texts(), "\n"), "Old text") }
@@ -3142,7 +3129,7 @@ func TestBigFileStartsFolded(t *testing.T) {
 	write(t, dir, "edge.txt", lines(1000))
 	app := newApp(store.Store{Dir: t.TempDir()})
 	app.openRepo(dir)
-	app.nav.goTo(page{kind: kindAll})
+	app.goTo(page{kind: kindAll})
 	tt := ui.NewTester(app.view, 1300, 800)
 	tt.Advance(time.Second)
 	// Each card has a fold button: Unfold on a folded card, Fold on one open.
@@ -3186,7 +3173,7 @@ func longFilePage(t *testing.T) (app *app, tt *ui.Tester, header func() ui.Rect)
 	write(t, dir, "more.txt", long.String()+long.String())
 	app = newApp(store.Store{Dir: t.TempDir()})
 	app.openRepo(dir)
-	app.nav.goTo(page{kind: kindAll})
+	app.goTo(page{kind: kindAll})
 	tt = ui.NewTester(app.view, 1300, 800)
 	tt.Advance(time.Second)
 	header = func() ui.Rect {
@@ -3344,7 +3331,7 @@ func TestEarlierReviewInFull(t *testing.T) {
 		t.Fatal(err)
 	}
 	app.reload()
-	app.nav.goTo(page{kindArchived, "p1"})
+	app.goTo(page{kindArchived, "p1"})
 	tt := ui.NewTester(app.view, 1300, 2400)
 	tt.Frame()
 	for _, want := range []string{

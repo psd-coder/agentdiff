@@ -7,9 +7,30 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-func (app *app) goBack() { app.nav.back(app.pageGone) }
+// page is the page on screen.
+func (app *app) page() page { return app.nav.Get().page }
 
-func (app *app) goForward() { app.nav.forward(app.pageGone) }
+func (app *app) goTo(page page) { app.nav.Update(func(nav *navigation) { nav.goTo(page) }) }
+
+func (app *app) replacePage(page page) {
+	app.nav.Update(func(nav *navigation) { nav.replace(page) })
+}
+
+func (app *app) goBack() { app.nav.Update(func(nav *navigation) { nav.back(app.pageGone) }) }
+
+func (app *app) goForward() { app.nav.Update(func(nav *navigation) { nav.forward(app.pageGone) }) }
+
+// backPage is the page Back opens.
+func (app *app) backPage() (page, bool) {
+	nav := app.nav.Get()
+	return nav.prev(app.pageGone)
+}
+
+// forwardPage is the page Forward opens.
+func (app *app) forwardPage() (page, bool) {
+	nav := app.nav.Get()
+	return nav.next(app.pageGone)
+}
 
 // pageGone reports whether the target of p is gone: a deleted walk or
 // version of the overview, a file out of the changes, a group that no
@@ -35,16 +56,16 @@ func (app *app) pageGone(page page) bool {
 // leaveGone forgets the gone pages in Back and Forward, and replaces a
 // gone page on screen with the Overview.
 func (app *app) leaveGone() {
-	app.nav.forget(app.pageGone)
-	if app.pageGone(app.nav.page) {
-		app.nav.replace(overview)
+	app.nav.Update(func(nav *navigation) { nav.forget(app.pageGone) })
+	if app.pageGone(app.page()) {
+		app.replacePage(overview)
 	}
 }
 
 // openPage goes to the page and puts the keyboard focus on it.
 func (app *app) openPage(page page) {
-	app.nav.goTo(page)
-	app.pageFocus = true
+	app.goTo(page)
+	app.pageFocus.Set(true)
 }
 
 // pageScroll is the scroll of a page, which keeps its place. It takes the
@@ -58,9 +79,9 @@ func (app *app) pageScroll(page page) ui.Element {
 
 // takePageFocus calls focus when the keyboard focus moves to the page.
 func (app *app) takePageFocus(focus func()) {
-	ui.Watch(live(app, func() bool { return app.pageFocus }), func(wanted, _ bool) {
+	ui.Watch(app.pageFocus.Get, func(wanted, _ bool) {
 		if wanted {
-			app.pageFocus = false
+			app.pageFocus.Set(false)
 			focus()
 		}
 	})

@@ -65,7 +65,7 @@ func (app *app) followLink(dest string) {
 	case ok && ref.Start > 0 && app.diffs[ref.File].state != nil:
 		app.openRef(ref)
 	case ok:
-		app.nav.goTo(page{kindFile, ref.File})
+		app.goTo(page{kindFile, ref.File})
 	default:
 		address, err := url.Parse(dest)
 		if err == nil && slices.Contains([]string{"http", "https", "mailto"}, address.Scheme) {

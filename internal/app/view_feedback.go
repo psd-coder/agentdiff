@@ -16,7 +16,7 @@ import (
 const feedbackFile = "agentdiff-feedback.md"
 
 func (app *app) exportOptions() review.ExportOptions {
-	return review.ExportOptions{Agent: app.exportAgent, Resolved: app.exportDone}
+	return review.ExportOptions{Agent: app.exportAgent.Get(), Resolved: app.exportDone.Get()}
 }
 
 func (app *app) feedback() string {
@@ -28,10 +28,6 @@ func agentPrompt(path string) string {
 }
 
 func (app *app) feedbackPage() {
-	option := func(label string, value func() *bool) {
-		checked := bound(app, func() bool { return *value() })
-		ui.Checkbox(checked, label).OnChange(app.do(func() { *value() = checked.Peek() }))
-	}
 	intro := func() string {
 		count := len(review.ExportedThreads(app.rev, app.exportOptions()))
 		return fmt.Sprintf("%d threads go into the feedback. Exclude a thread in its panel. Give the text to your coding agent: paste it, or save it to a file and paste the prompt that points to it.", count)
@@ -41,18 +37,16 @@ func (app *app) feedbackPage() {
 			pageTitle("Feedback for the coding agent")
 			ui.Text(live(app, intro)).Style(style.TextColor(style.Palette.TextMuted))
 			ui.Row().Style(style.Gap(space(4)), style.Align(style.Center)).Children(func() {
-				option("Include agent replies", func() *bool { return &app.exportAgent })
-				option("Include resolved threads", func() *bool { return &app.exportDone })
+				ui.Checkbox(app.exportAgent, "Include agent replies").OnChange(app.changed)
+				ui.Checkbox(app.exportDone, "Include resolved threads").OnChange(app.changed)
 			})
 			ui.Row().Style(style.Gap(space(2))).Children(func() {
 				app.cmdPrimaryButton("copy-feedback", "", "Copy feedback")
 				app.cmdButton("save-feedback", "", "Save to file…")
 				app.cmdButton("copy-agent-prompt", "", "Copy prompt for agent")
 			})
-			part(app, func() string { return app.savedPath }, func(path string) {
-				if path != "" {
-					caption("Saved to " + path).Selectable()
-				}
+			ui.Show(func() bool { return app.savedPath.Get() != "" }, func() {
+				caption(func() string { return "Saved to " + app.savedPath.Get() }).Selectable()
 			})
 		})
 		app.pageScroll(page{kind: kindFeedback}).Style(style.Grow(1), style.MinHeight(0), style.Width(style.Fill)).Children(func() {
@@ -81,7 +75,8 @@ func (app *app) saveFeedback() {
 		}
 		app.update(func() {
 			if app.rev == rev {
-				app.savedPath, app.handedOver = path, text
+				app.savedPath.Set(path)
+				app.handedOver.Set(text)
 			}
 			ctx.WriteClipboard(agentPrompt(path))
 		})

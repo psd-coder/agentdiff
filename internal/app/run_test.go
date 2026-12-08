@@ -123,7 +123,7 @@ func TestStreamingRunsShowProgress(t *testing.T) {
 	streaming("overview-streaming", "## Summary\nKeys are lower-cased now.", "Reading cache/cache.go", app.generateOverview, "Keys are lower-cased now.")
 
 	walk := addWalk(app.rev, "", -1, "Why lower-case?")
-	app.nav.goTo(page{kindWalk, walk.ID})
+	app.goTo(page{kindWalk, walk.ID})
 	streaming("walk-streaming", "Partial walkthrough", "Searching for callers", func() { app.runWalk(app.rev, walk) })
 
 	th := app.rev.AddThread(review.Anchor{Kind: review.AnchorGeneral})

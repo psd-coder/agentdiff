@@ -12,9 +12,8 @@ import (
 	"github.com/psd-coder/agentdiff/internal/review"
 )
 
-func (app *app) threadPanel() {
-	th := app.rev.Thread(app.threadID())
-	id, anchor := th.ID, th.Anchor
+func (app *app) threadPanel(thread *review.Thread) {
+	id, anchor := thread.ID, thread.Anchor
 	panelFrame().Children(func() {
 		panelBar().Children(func() {
 			target, linked := overview, true
@@ -26,7 +25,7 @@ func (app *app) threadPanel() {
 			}
 			if linked {
 				textLink(anchor.Label(), style.FontWeight(style.Bold), style.TextColor(style.Palette.Text)).Style(style.Grow(1), style.Justify(style.Start)).Tooltip("Go to it").
-					OnClick(app.do(func() { app.nav.goTo(target) }))
+					OnClick(app.do(func() { app.goTo(target) }))
 			} else {
 				ui.Text(anchor.Label()).Style(style.FontWeight(style.Bold), style.SingleLine(true), style.Shrink(1), style.Grow(1))
 			}
@@ -131,7 +130,7 @@ func (app *app) streamedText(target string) {
 
 func (app *app) closeThread() {
 	app.closeEmptyThread("")
-	app.panel = nil
+	app.panel.Set(nil)
 }
 
 func (app *app) threadComposer(id string) {
@@ -198,7 +197,7 @@ func (app *app) threadRows(keep func(*review.Thread) bool) {
 		}).OnClick(app.do(func() {
 			app.openThread(item.id)
 			if item.file != "" {
-				app.nav.goTo(page{kindFile, item.file})
+				app.goTo(page{kindFile, item.file})
 			}
 		})).Children(func() {
 			anchorLabel(item.label)

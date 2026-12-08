@@ -122,14 +122,14 @@ func (app *app) escape() {
 		app.closeThread()
 	case app.questionOpen():
 		app.closeQuestion()
-	case app.logOpen:
-		app.logOpen = false
+	case app.logOpen.Get():
+		app.logOpen.Set(false)
 	}
 }
 
 func (app *app) toggleLog() {
-	if app.logOpen && app.logTarget == "" {
-		app.logOpen = false
+	if app.logOpen.Get() && app.logTarget.Get() == "" {
+		app.logOpen.Set(false)
 		return
 	}
 	app.showLog("")
@@ -140,7 +140,7 @@ func (app *app) toggleLog() {
 func (app *app) stepFile(delta int) {
 	files := app.fileOrder()
 	index := -1
-	if openPage := app.nav.page; openPage.kind == kindFile {
+	if openPage := app.page(); openPage.kind == kindFile {
 		index = slices.Index(files, openPage.key)
 	}
 	if index < 0 {
@@ -151,7 +151,7 @@ func (app *app) stepFile(delta int) {
 	// the full order and skips the files the sidebar hides.
 	for index += delta; index >= 0 && index < len(files); index += delta {
 		if app.listed(files[index]) {
-			app.nav.goTo(page{kindFile, files[index]})
+			app.goTo(page{kindFile, files[index]})
 			return
 		}
 	}

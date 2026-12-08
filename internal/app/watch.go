@@ -135,7 +135,8 @@ func (app *app) worktreeChanged(ctx context.Context, repo *gitx.Repo, events []m
 		prompts, problems := readRepoPrompts(repo.Root)
 		app.update(func() {
 			if app.repo == repo {
-				app.repoPrompts, app.promptProblems = prompts, problems
+				app.repoPrompts.Set(prompts)
+				app.promptProblems.Set(problems)
 			}
 		})
 	}

@@ -54,7 +54,7 @@ func (app *app) repoPromptsNote() {
 	read := func() []string {
 		var files []string
 		for _, t := range review.Templates {
-			if _, ok := app.repoPrompts[t.Name]; ok {
+			if _, ok := app.repoPrompts.Get()[t.Name]; ok {
 				files = append(files, repoPromptFile(t.Name))
 			}
 		}
@@ -72,7 +72,7 @@ func (app *app) repoPromptsNote() {
 // promptBanner warns about the prompt files of the repository that the
 // runs leave out.
 func (app *app) promptBanner() {
-	part(app, func() []string { return slices.Clone(app.promptProblems) }, func(problems []string) {
+	part(app, app.promptProblems.Get, func(problems []string) {
 		if len(problems) == 0 {
 			return
 		}
@@ -148,7 +148,7 @@ func (app *app) earlierList() {
 				style.Align(style.Center), style.Hover(style.Background(style.Palette.SurfaceHover)),
 			).Children(func() {
 				ui.ButtonBase().Style(style.Grow(1), style.Shrink(1), style.Padding(space(2.5), space(3.5)), style.Gap(space(1)), style.Direction(style.Vertical), style.Align(style.Stretch)).
-					OnClick(app.do(func() { app.nav.goTo(page{kindArchived, item.id}) })).
+					OnClick(app.do(func() { app.goTo(page{kindArchived, item.id}) })).
 					Children(func() {
 						ui.Text(item.title).Style(style.FontWeight(style.Bold), style.MaxLines(2))
 						caption(item.meta).Style(style.SingleLine(true))
@@ -378,7 +378,7 @@ func (app *app) versionSwitcher(shown func() *review.Overview) {
 			style.Hover(style.Background(style.Palette.SurfaceHover)),
 		).OnChange(app.do(func() {
 			if index := slices.Index(choice.labels, picked.Peek()); index >= 0 {
-				app.nav.goTo(choice.pages[index])
+				app.goTo(choice.pages[index])
 			}
 		}))
 	})
@@ -573,7 +573,7 @@ func (app *app) groupCards() {
 				ui.Text(card.title).Style(style.FontWeight(style.Bold), style.Grow(1))
 				// Shown while the pointer is over the card, or the focus in
 				// it; hidden, it keeps its room and its stop of Tab.
-				ui.Button("Review group").OnClick(app.do(func() { app.nav.goTo(page{kindGroup, card.id}) })).
+				ui.Button("Review group").OnClick(app.do(func() { app.goTo(page{kindGroup, card.id}) })).
 					Style(style.Opacity(0), style.GroupHover(style.Opacity(1)), style.GroupFocusWithin(style.Opacity(1)))
 			})
 			if card.summary != "" {
@@ -586,7 +586,7 @@ func (app *app) groupCards() {
 						mark = "✓"
 					}
 					ui.Text(mark).Style(style.Width(14), style.TextColor(style.Palette.Success))
-					textLink(f.path, style.Font(monoFont), style.FontSize(fontSmall)).OnClick(app.do(func() { app.nav.goTo(page{kindFile, f.path}) }))
+					textLink(f.path, style.Font(monoFont), style.FontSize(fontSmall)).OnClick(app.do(func() { app.goTo(page{kindFile, f.path}) }))
 					diffStat(f.additions, f.deletions).Style(style.FontSize(fontTiny))
 				})
 			}

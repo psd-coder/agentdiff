@@ -27,8 +27,8 @@ func finishOverview(t *testing.T, app *app, groupsJSON string) {
 func TestGroupPageKeepsGroupAfterOverview(t *testing.T) {
 	app := newTestApp(t)
 	app.queue = make(chan func(), 64)
-	app.nav.goTo(page{kindGroup, "api"})
-	app.nav.goTo(page{kindGroup, "cache"})
+	app.goTo(page{kindGroup, "api"})
+	app.goTo(page{kindGroup, "cache"})
 	tt := ui.NewTester(app.view, 1300, 800)
 	tt.Frame()
 	if !tt.HasText("2. cache") {
@@ -37,17 +37,17 @@ func TestGroupPageKeepsGroupAfterOverview(t *testing.T) {
 
 	finishOverview(t, app, `[{"title": "cache", "files": ["cache/cache.go"]}, {"title": "Handler", "files": ["api/handler.go"]}]`)
 	tt.Frame()
-	if app.nav.page != (page{kindGroup, "cache"}) || !tt.HasText("1. cache") {
-		t.Fatalf("page %q, texts %q", app.nav.page.String(), tt.Texts())
+	if app.page() != (page{kindGroup, "cache"}) || !tt.HasText("1. cache") {
+		t.Fatalf("page %q, texts %q", app.page().String(), tt.Texts())
 	}
 
 	finishOverview(t, app, `[{"title": "Keys", "files": ["cache/cache.go"]}, {"title": "Handler", "files": ["api/handler.go"]}]`)
 	tt.Frame()
-	if app.nav.page != overview || !shows(tt, "Review order") {
-		t.Fatalf("page %q, texts %q", app.nav.page.String(), tt.Texts())
+	if app.page() != overview || !shows(tt, "Review order") {
+		t.Fatalf("page %q, texts %q", app.page().String(), tt.Texts())
 	}
-	if !slices.Equal(app.nav.history, []page{overview}) {
-		t.Errorf("history %+v keeps the gone group pages", app.nav.history)
+	if !slices.Equal(app.nav.Get().history, []page{overview}) {
+		t.Errorf("history %+v keeps the gone group pages", app.nav.Get().history)
 	}
 }
 
@@ -56,15 +56,15 @@ func TestGroupPageKeepsGroupAfterOverview(t *testing.T) {
 func TestGroupPageKeepsGroupAfterReload(t *testing.T) {
 	app := newTestApp(t)
 	app.queue = make(chan func(), 64)
-	app.nav.goTo(page{kindGroup, "cache"})
+	app.goTo(page{kindGroup, "cache"})
 	write(t, app.repo.Root, "app/main.go", "package main\n")
 	app.refresh()
 	waitLoad(t, app, "the reload")
 	drain(app)
 	tt := ui.NewTester(app.view, 1300, 800)
 	tt.Frame()
-	if app.nav.page != (page{kindGroup, "cache"}) || !tt.HasText("3. cache") || !shows(tt, "cache.go") {
-		t.Fatalf("page %q, texts %q", app.nav.page.String(), tt.Texts())
+	if app.page() != (page{kindGroup, "cache"}) || !tt.HasText("3. cache") || !shows(tt, "cache.go") {
+		t.Fatalf("page %q, texts %q", app.page().String(), tt.Texts())
 	}
 }
 
@@ -84,7 +84,7 @@ func TestDuplicateTitlesGetOwnPageAndOpenState(t *testing.T) {
 	if shows(tt, "cache.go") || !shows(tt, "handler.go") {
 		t.Fatalf("one group hidden: %q", tt.Texts())
 	}
-	app.nav.goTo(page{kindGroup, "Tests #2"})
+	app.goTo(page{kindGroup, "Tests #2"})
 	app.changed()
 	tt.Frame()
 	if !tt.HasText("2. Tests") || tt.HasText("1. Tests") {

@@ -42,11 +42,11 @@ func (app *app) earlierVersion(id string) bool {
 // targetVersion is the earlier version on screen, for the commands that
 // act on one.
 func (app *app) targetVersion() (string, bool) {
-	ov := app.versionOn(app.nav.page)
+	ov := app.versionOn(app.page())
 	if ov == nil {
 		return "", false
 	}
-	return ov.ID, app.nav.page.kind == kindOverview && app.earlierVersion(ov.ID)
+	return ov.ID, app.page().kind == kindOverview && app.earlierVersion(ov.ID)
 }
 
 // targetOverviewLog is the version of the overview whose log the menu

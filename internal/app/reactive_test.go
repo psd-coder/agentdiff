@@ -22,7 +22,7 @@ func TestViewsFollowTheirSignals(t *testing.T) {
 	app.comment(thread, "Why?")
 	tt := ui.NewTester(app.view, 1300, 800)
 	for _, to := range []page{overview, {kind: kindAll}, {kindFile, "cache/cache.go"}, {kind: kindThreads}, {kind: kindFeedback}} {
-		app.nav.goTo(to)
+		app.goTo(to)
 		app.changed()
 		tt.Frame()
 	}
@@ -42,7 +42,7 @@ func TestViewsFollowTheirSignals(t *testing.T) {
 		settings.Frame()
 	}
 	for name, view := range map[string]*ui.Tester{"main window": tt, "settings": settings} {
-		for problem, places := range map[string][]string{"reads once": view.Untracked(), "watches nothing": view.StaticEffects(), "writes while made": view.OwnedWrites()} {
+		for problem, places := range map[string][]string{"reads once": view.Untracked(), "watches nothing": view.StaticEffects(), "writes while made": view.OwnedWrites(), "changes a store it read": view.StoreWrites()} {
 			for _, place := range places {
 				if strings.Contains(place, "internal/app/") {
 					t.Errorf("%s %s: %s", name, problem, place)
