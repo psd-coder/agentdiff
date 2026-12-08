@@ -18,16 +18,28 @@ func TestViewsFollowTheirSignals(t *testing.T) {
 	app := newTestApp(t)
 	step := review.Step{ID: "s1", Title: "Keys", Text: "See `cache.go:6`.", Refs: []review.Ref{{File: "cache/cache.go", Side: review.SideNew, Start: 5, End: 7}}}
 	app.rev.Get().Overview = &review.Overview{ID: "ov", Agent: agent.Claude, Generated: time.Now(), Walk: &review.Walkthrough{Summary: "s", Steps: []review.Step{step}}}
+	app.rev.Get().Overview.Groups = []review.Group{{Title: "Cache", Files: []string{"cache/cache.go"}}}
+	deeper := app.rev.Get().AddWalk("ov", "s1", "")
+	deeper.Content = &review.Walkthrough{Steps: []review.Step{step}}
+	question := app.rev.Get().AddWalk("ov", "s1", "Why?")
+	question.Markdown, question.More = "Because.", []review.Turn{{Question: "And?", Markdown: "Also."}}
 	thread := app.rev.Get().AddThread(review.Anchor{Kind: review.AnchorFile, File: "cache/cache.go"})
 	app.comment(thread, "Why?")
 	tt := ui.NewTester(app.view, 1300, 800)
-	for _, to := range []page{overview, {kind: kindAll}, {kindFile, "cache/cache.go"}, {kind: kindThreads}, {kind: kindFeedback}} {
+	for _, to := range []page{overview, {kind: kindAll}, {kindFile, "cache/cache.go"}, {kindGroup, "Cache"}, {kindWalk, deeper.ID}, {kindWalk, question.ID}, {kind: kindThreads}, {kind: kindFeedback}} {
 		app.goTo(to)
 		tt.Frame()
 	}
-	app.openThread(thread.ID)
-	tt.Frame()
-	for _, open := range []*ui.Signal[bool]{app.projectsOpen, app.palette.Open, app.shortcutsOpen} {
+	app.showLog("")
+	for _, open := range []func(){
+		func() { app.openThread(thread.ID) },
+		func() { app.openQuestion(question.ID) },
+		func() { app.askAbout("ov", "s1") },
+	} {
+		open()
+		tt.Frame()
+	}
+	for _, open := range []*ui.Signal[bool]{app.projectsOpen, app.branchesOpen, app.compareForm.open, app.palette.Open, app.shortcutsOpen} {
 		open.Set(true)
 		tt.Frame()
 		open.Set(false)
@@ -39,12 +51,16 @@ func TestViewsFollowTheirSignals(t *testing.T) {
 		app.settings.tab.Set(tab)
 		settings.Frame()
 	}
-	for name, view := range map[string]*ui.Tester{"main window": tt, "settings": settings} {
-		for problem, places := range map[string][]string{"reads once": view.Untracked(), "watches nothing": view.StaticEffects(), "writes while made": view.OwnedWrites(), "changes a store it read": view.StoreWrites()} {
-			for _, place := range places {
-				if strings.Contains(place, "internal/app/") {
-					t.Errorf("%s %s: %s", name, problem, place)
-				}
+	wantSignalsFollowed(t, tt)
+	wantSignalsFollowed(t, settings)
+}
+
+func wantSignalsFollowed(t *testing.T, view *ui.Tester) {
+	t.Helper()
+	for problem, places := range map[string][]string{"reads once": view.Untracked(), "watches nothing": view.StaticEffects(), "writes while made": view.OwnedWrites(), "changes a store it read": view.StoreWrites()} {
+		for _, place := range places {
+			if strings.Contains(place, "internal/app/") {
+				t.Errorf("%s: %s", problem, place)
 			}
 		}
 	}

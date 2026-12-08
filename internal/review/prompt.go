@@ -282,8 +282,8 @@ func Sections(md string) []MarkdownSection {
 	var out []MarkdownSection
 	title, start := "", 0
 	inFence := false
-	// The body is a slice of md: the overview is drawn every frame, and
-	// adding to the body line by line copies it once per line.
+	// The body is a slice of md, because adding to the body line by line
+	// copies it once per line.
 	flush := func(end int) {
 		body := strings.TrimSpace(md[start:end])
 		if title != "" || body != "" {

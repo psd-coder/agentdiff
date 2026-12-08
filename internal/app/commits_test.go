@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 
@@ -227,5 +228,23 @@ func TestDownLeavesUncommittedForCommits(t *testing.T) {
 		if !tt.Focused("Commits") {
 			t.Errorf("material %v: the list of commits has no focus", material)
 		}
+	}
+}
+
+// TestAgeTextFollowsTheClock leaves a commit on screen while it gets
+// older.
+func TestAgeTextFollowsTheClock(t *testing.T) {
+	tt := ui.NewTester(func() { ageText(ui.Current().Now()) }, 100, 50)
+	tt.Frame()
+	if !tt.HasText("now") {
+		t.Fatalf("a new commit: %q", tt.Texts())
+	}
+	tt.Advance(time.Minute + time.Second)
+	if !tt.HasText("1m") {
+		t.Errorf("a minute later: %q", tt.Texts())
+	}
+	tt.Advance(time.Minute)
+	if !tt.HasText("2m") {
+		t.Errorf("two minutes later: %q", tt.Texts())
 	}
 }
