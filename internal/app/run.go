@@ -36,7 +36,7 @@ func (app *app) stream(ctx context.Context, cfg agent.Config, req agent.Request,
 			}
 			text := batch.take(time.Now())
 			app.update(func() {
-				rec.run.info.Usage = rec.run.add(items)
+				app.editLogs(func() { rec.run.info.Usage = rec.run.add(items) })
 				if text != "" {
 					fn(agent.Event{Kind: agent.EventText, Text: text})
 				}
@@ -287,7 +287,7 @@ func (app *app) ask(rev *review.Review, thread *review.Thread, text string) {
 // for it without writing into rev, and drops its run log from memory.
 func (app *app) release(rev *review.Review) {
 	app.runner.release(rev)
-	delete(app.logs, rev)
+	app.editLogs(func() { delete(app.logs.Peek(), rev) })
 	app.targets.forget(rev)
 }
 

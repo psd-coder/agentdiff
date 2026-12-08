@@ -474,10 +474,10 @@ func (app *app) streamingOverview() {
 		if run == nil {
 			return ""
 		}
-		if start := strings.TrimSpace(run.text); strings.HasPrefix(start, "{") || strings.HasPrefix(start, "```") {
+		if start := strings.TrimSpace(run.text.Get()); strings.HasPrefix(start, "{") || strings.HasPrefix(start, "```") {
 			return ""
 		}
-		return run.text
+		return run.text.Get()
 	})
 	ui.Show(func() bool { return prose() != "" }, func() {
 		ui.Column().Children(func() { markdown.Stream(prose, false, app.md.Peek()) })
