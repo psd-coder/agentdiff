@@ -7,7 +7,7 @@ tool (
 	github.com/egoist/mygo/plugins/automation/cmd/mygo-automation
 )
 
-require github.com/egoist/mygo v1.0.0-beta.6
+require github.com/egoist/mygo v1.0.0-beta.8
 
 require (
 	github.com/ProtonMail/go-crypto v1.4.1 // indirect
