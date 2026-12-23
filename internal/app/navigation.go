@@ -92,6 +92,8 @@ type place struct {
 	// from is the page itself, or the page of the tab that a file was
 	// opened from.
 	from page
+	// item is the part of the overview chosen in the sidebar, if any.
+	item outlineItem
 }
 
 // home is the first page of the tab.
@@ -106,8 +108,20 @@ func (here place) follow(to page) place {
 	if tab, ok := to.tab(); ok {
 		return place{page: to, tab: tab, from: to}
 	}
-	here.page = to
+	here.page, here.item = to, here.item.whole()
 	return here
+}
+
+// row is the id of the row that the sidebar shows chosen. A file only has
+// a row in the Code tab. The other tabs keep the row it was opened from.
+func (here place) row() string {
+	switch {
+	case here.tab == tabCode:
+		return here.page.String()
+	case here.item != outlineItem{}:
+		return here.item.String()
+	}
+	return here.from.String()
 }
 
 // carried is the place where another scope opens: the same page of the

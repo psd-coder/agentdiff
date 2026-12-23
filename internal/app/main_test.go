@@ -1157,7 +1157,7 @@ func TestWalkContextMenuDeletes(t *testing.T) {
 	app := newTestApp(t)
 	walk := addWalk(app.rev.Get(), "", 0, "")
 	tt := ui.NewTester(app.view, 1300, 800)
-	if err := tt.RightClick("    Deeper"); err != nil {
+	if err := tt.RightClick("Deeper"); err != nil {
 		t.Fatalf("%v: %q", err, tt.Texts())
 	}
 	if err := tt.ChooseMenuItem("Delete Walkthrough"); err != nil {

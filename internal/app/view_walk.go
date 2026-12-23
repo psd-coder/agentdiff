@@ -1,7 +1,6 @@
 package app
 
 import (
-	"cmp"
 	"fmt"
 	"reflect"
 	"strings"
@@ -36,17 +35,25 @@ func (app *app) walkthrough(parent string, walkthrough *review.Walkthrough) {
 	if walkthrough.Summary != "" {
 		leadText(walkthrough.Summary).Selectable()
 	}
-	for i, step := range walkthrough.Steps {
-		app.stepCard(parent, i, step)
+	inOutline := app.rev.Peek().Walk(parent) == nil
+	part := func(section, index int) outlineItem {
+		if !inOutline {
+			return outlineItem{}
+		}
+		return outlineItem{section, index + 1, 0}
 	}
-	for _, sec := range walkthrough.Sections {
+	for i, step := range walkthrough.Steps {
+		app.stepCard(parent, i, step, part(0, i))
+	}
+	for s, sec := range walkthrough.Sections {
 		if sec.Title != "" {
 			sectionHeading(sec.Title)
 		}
 		for i, it := range sec.Items {
-			label := app.pathLabel(parent, sec.Title, cmp.Or(it.Title, fmt.Sprintf("Item %d", i+1)))
+			label := app.pathLabel(parent, sec.Title, itemTitle(it, i))
 			discuss := func(menu *ui.Menu) { app.discussItem(menu, label, it.Text) }
 			card := outlineCard().Style(style.Gap(space(1.5)))
+			app.scrollToPart(card, part(s+1, i))
 			app.discussMenu(card, label, it.Text)
 			card.Children(func() {
 				ui.Row().Style(style.Gap(space(2)), style.Align(style.Center)).Children(func() {
@@ -56,9 +63,7 @@ func (app *app) walkthrough(parent string, walkthrough *review.Walkthrough) {
 				if it.Text != "" {
 					app.markdown(it.Text)
 				}
-				for _, r := range it.Refs {
-					app.refView(r, discuss)
-				}
+				app.refViews(it.Refs, part(s+1, i), discuss)
 			})
 		}
 	}
@@ -83,8 +88,38 @@ func (app *app) stepLinks(parent, step string) stepLinks {
 	return links
 }
 
-func (app *app) stepCard(parent string, index int, step review.Step) {
+// scrollToPart scrolls the page to the card of a part of the overview once
+// the part is chosen in the sidebar.
+func (app *app) scrollToPart(card ui.Element, part outlineItem) {
+	if part == (outlineItem{}) {
+		return
+	}
+	ui.Watch(app.jump.Get, func(wanted, _ outlineItem) {
+		if wanted == part {
+			app.jump.Set(outlineItem{})
+			card.ScrollIntoView(ui.ScrollIntoViewOptions{Align: style.Start})
+		}
+	})
+}
+
+// refViews shows the snippets of a part of a page. A snippet of a part of
+// the overview keeps that part chosen in the sidebar beside its diff.
+func (app *app) refViews(refs []review.Ref, part outlineItem, discuss func(*ui.Menu)) {
+	for i, ref := range refs {
+		app.refView(ref, discuss, func() {
+			app.openRef(ref)
+			if part != (outlineItem{}) {
+				app.choosePart(outlineItem{part.section, part.index, i + 1})
+			}
+		})
+	}
+}
+
+// stepCard shows a step of parent. part is the step in the sidebar, none
+// for a step of a deeper walkthrough.
+func (app *app) stepCard(parent string, index int, step review.Step, part outlineItem) {
 	card := card().Style(style.Gap(space(2.5)))
+	app.scrollToPart(card, part)
 	label := app.pathLabel(parent, step.Title)
 	app.discussMenu(card, label, step.Text)
 	discuss := func(menu *ui.Menu) { app.discussItem(menu, label, step.Text) }
@@ -96,9 +131,7 @@ func (app *app) stepCard(parent string, index int, step review.Step) {
 		if step.Text != "" {
 			app.markdown(step.Text)
 		}
-		for _, r := range step.Refs {
-			app.refView(r, discuss)
-		}
+		app.refViews(step.Refs, part, discuss)
 		ui.Row().Style(style.Gap(space(2)), style.Align(style.Center)).Children(func() {
 			ui.DynamicOn(func() string { return app.stepLinks(parent, step.ID).deeper }, func(deeper string) {
 				if deeper != "" {
@@ -268,7 +301,8 @@ func newExtraFile(path, text string, err error) *extraFile {
 
 // refView shows the snippet of a reference. discuss adds the items of the
 // part the snippet is in to the menu of its lines, when the part has any.
-func (app *app) refView(ref review.Ref, discuss func(*ui.Menu)) {
+// open opens the lines in the diff.
+func (app *app) refView(ref review.Ref, discuss func(*ui.Menu), open func()) {
 	ui.Watch(func() bool { return app.needsExtra(ref.File) }, func(needs, _ bool) {
 		if needs {
 			app.readExtra(ref.File)
@@ -279,16 +313,16 @@ func (app *app) refView(ref review.Ref, discuss func(*ui.Menu)) {
 		snippet, _ := app.loadedSnippet(ref)
 		return &snippet
 	}, func(a, b *snippet) bool { return reflect.DeepEqual(a, b) })
-	ui.DynamicOn(shown.Get, func(snippet *snippet) { app.snippetView(ref, *snippet, discuss) })
+	ui.DynamicOn(shown.Get, func(snippet *snippet) { app.snippetView(ref, *snippet, discuss, open) })
 }
 
 // snippetView shows the lines of a reference under its label. The label
-// opens the diff when the lines are in it.
-func (app *app) snippetView(ref review.Ref, snippet snippet, discuss func(*ui.Menu)) {
+// calls open when the lines are in the diff.
+func (app *app) snippetView(ref review.Ref, snippet snippet, discuss func(*ui.Menu), open func()) {
 	ui.Column().Style(style.Radius(radiusBox), style.BorderWidth(1), style.BorderColor(style.Palette.Border), style.Overflow(style.Clip)).Children(func() {
 		ui.Row().Style(style.Gap(space(2.5)), style.Padding(space(1.5), space(2.5)), style.Align(style.Center), style.Background(style.Palette.Surface)).Children(func() {
 			if snippet.inDiff {
-				textLink(ref.Label(), style.Font(monoFont), style.FontSize(fontSmall)).Style(style.NoShrink(true)).Tooltip("Open in the diff").OnClick(func() { app.openRef(ref) })
+				textLink(ref.Label(), style.Font(monoFont), style.FontSize(fontSmall)).Style(style.NoShrink(true)).Tooltip("Open in the diff").OnClick(open)
 			} else {
 				codeText(ref.Label()).Style(style.SingleLine(true), style.NoShrink(true))
 			}
