@@ -298,6 +298,10 @@ func TestSidebarTooltipShowsShortcut(t *testing.T) {
 	if !tt.HasText("Code (⌘2)") {
 		t.Errorf("no shortcut tooltip: %q", tt.Texts())
 	}
+	hover("Comments")
+	if !tt.HasText("Comments (⌘3)") {
+		t.Errorf("no shortcut tooltip: %q", tt.Texts())
+	}
 	app.editKeys(func(keymap *keymap) { keymap.assign("go-all", "CmdOrCtrl+Shift+A") })
 	tt.MoveTo(ui.Point{X: 5, Y: 5})
 	tt.Advance(time.Second)
