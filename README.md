@@ -16,7 +16,7 @@ Settings shows the version of each CLI the app found, or why it found none.
 
 ### macOS
 
-You need macOS 12 or later, on Apple silicon or Intel.
+You need macOS 13 or later, on Apple silicon or Intel.
 
 1. Download `AgentDiff.dmg` from the [latest release](https://github.com/psd-coder/agentdiff/releases/latest).
 2. Open the disk image and drag AgentDiff to Applications.

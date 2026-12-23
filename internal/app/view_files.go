@@ -368,11 +368,10 @@ func (app *app) diffView(diff *fileDiff, body bodyModel, fit bool) {
 		app.lineThread(file, r)
 		diff.selectLines(selectedLines{})
 	}
-	readSelection := func() {
-		lines, any := state.SelectedLines()
+	state.OnLineSelection = func(lines editor.DiffLineRange) {
+		_, any := state.SelectedLines()
 		diff.selected.Set(selectedLines{lines, any})
 	}
-	state.OnLineSelection = func(editor.DiffLineRange) { readSelection() }
 	state.RenderAnnotation = func(an editor.DiffAnnotation) {
 		ui.Column().Style(style.Padding(space(1), space(3))).Children(func() { app.threadCard(an.Key.(string)) })
 	}
@@ -387,8 +386,6 @@ func (app *app) diffView(diff *fileDiff, body bodyModel, fit bool) {
 	view := editor.DiffView(state).Style(style.Width(style.Fill)).ObserveInput(func(ev ui.InputEvent) {
 		if ev.Kind == ui.InputPointerUp || ev.Kind == ui.InputKeyUp {
 			app.keepSplit(state.SplitPercent)
-			// A click that clears the selection does not report it.
-			readSelection()
 		}
 	})
 	if fit {
