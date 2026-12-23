@@ -169,6 +169,10 @@ func (app *app) openRow(id string) {
 		return
 	}
 	to := parsePage(id)
+	if to.kind == kindFeedback {
+		// A thread beside the feedback would keep its own row chosen.
+		app.closeThread()
+	}
 	if to == overview && app.page() == overview {
 		app.scrollOf(overview.String()).ScrollTo(0, 0)
 	}

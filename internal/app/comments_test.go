@@ -91,11 +91,13 @@ func TestCommentOpensBesideItsCode(t *testing.T) {
 	if app.questionID() != question.ID || app.chosenRow() != "question:"+question.ID {
 		t.Errorf("question %q, chosen row %q", app.questionID(), app.chosenRow())
 	}
-	app.closeQuestion()
-	tt.Frame()
-	clickRow(t, tt, "Feedback")
-	if app.page() != (page{kind: kindFeedback}) {
-		t.Errorf("page %q", app.page().String())
+	for range 2 {
+		clickRow(t, tt, "Feedback")
+		if app.page() != (page{kind: kindFeedback}) || app.panel.Get() != nil || app.chosenRow() != "feedback" {
+			t.Errorf("page %q, panel %v, chosen row %q", app.page().String(), app.panel.Get(), app.chosenRow())
+		}
+		app.openThread(thread.ID)
+		tt.Frame()
 	}
 }
 

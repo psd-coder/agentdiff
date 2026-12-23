@@ -689,21 +689,6 @@ func (app *app) fileNavItem(file fileItem, end rowMarks) ui.Element {
 	})
 }
 
-// twoLineItem gives an item of a sidebar room for a secondLine. The item
-// makes its label first, so the label takes the first cell and the marks
-// after it the second. The marks keep their width, and the label is cut
-// only when the row is too narrow.
-func twoLineItem(item ui.Element) ui.Element {
-	return item.Style(style.Columns(style.Tracks(style.Fr(1), style.FitContent())), style.Align(style.Center), style.GapY(space(0.25)))
-}
-
-// secondLine is the line under the label of a twoLineItem. Its opacity
-// keeps the text color of the row, so it stays readable on the accent of
-// the chosen row.
-func secondLine(text string) {
-	ui.Text(text).TruncateStart().Style(style.FontSize(fontTiny), style.Opacity(0.7), style.SingleLine(true), style.ColumnStart(1), style.RowStart(2))
-}
-
 // mainKey is what the main part of the window shows: a page of a review,
 // or why the changes could not be read.
 type mainKey struct {

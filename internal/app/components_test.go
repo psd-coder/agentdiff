@@ -60,7 +60,7 @@ func hasColor(img *image.RGBA, want style.Color) bool {
 // gallery-light.png and gallery-dark.png.
 func TestComponentGallery(t *testing.T) {
 	for _, dark := range []bool{false, true} {
-		tt := ui.NewTester(gallery, 900, 1180)
+		tt := ui.NewTester(gallery, 900, 1360)
 		tt.SetDark(dark)
 		tt.Frame()
 		for _, want := range []string{"Page title", "Card title", "A link row", "The agent failed", "+12"} {
@@ -146,6 +146,16 @@ func gallery() {
 					})
 				})
 				noMatch("files")
+			})
+			section("Sidebar rows", func() {
+				ui.Sidebar(ui.NewSignal("chosen"), func() {
+					for _, id := range []string{"plain", "chosen"} {
+						twoLineItem(ui.SidebarItem(id, nil, "A two-line item, "+id)).Children(func() {
+							badge("2")
+							secondLine("internal/app/components.go")
+						})
+					}
+				}).Style(style.Width(space(70)))
 			})
 			section("Panel bars", func() {
 				panelBar().Children(func() { ui.Text("panelBar").Style(style.FontWeight(style.Bold)) })
