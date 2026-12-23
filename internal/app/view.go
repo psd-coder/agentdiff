@@ -464,20 +464,34 @@ func (app *app) navSidebar(rows func(end rowMarks)) ui.Element {
 		})
 }
 
-// tabs are the tabs of the sidebar, under the changes they are about.
+// tabs are the tabs of the sidebar, under the changes they are about: an
+// icon and its marks over each name, so that the names fit a narrow sidebar.
 func (app *app) tabs() {
 	chosen := bound(func() int { return int(app.nav.Get().tab) })
-	names := []string{"Walkthrough", "Code", "Comments"}
+	tabs := [tabCount]struct {
+		name, command string
+		icon          *ui.SVG
+		marks         func()
+	}{
+		tabWalkthrough: {"Walkthrough", "go-overview", overviewIcon, func() { app.targetMark(review.TargetOverview) }},
+		tabCode:        {"Code", "go-all", codeIcon, func() {}},
+		tabComments:    {"Comments", "go-feedback", messageIcon, func() { countBadge(app.openComments) }},
+	}
 	ui.Row().Style(style.Padding(space(2.5), space(2.5), 0, space(2.5)), style.NoShrink(true)).Children(func() {
-		bar := ui.Segmented(chosen, names...)
+		bar := ui.Segmented(chosen, tabs[tabWalkthrough].name, tabs[tabCode].name, tabs[tabComments].name)
 		bar.Label("Sidebar").Style(style.Width(style.Fill), style.FontSize(fontSmall)).
 			OnChange(func() { app.openTab(tab(chosen.Peek())) })
-		for index, id := range []string{"go-overview", "go-all", "go-feedback"} {
-			bar.Choice(index).Style(style.Basis(style.Auto), style.Grow(1), style.Shrink(1), style.Padding(space(1), space(1.5)), style.Gap(space(1))).
-				Tooltip(func() string { return app.keyTip(names[index], id) })
+		for index, tab := range tabs {
+			bar.Choice(index).Tooltip(func() string { return app.keyTip(tab.name, tab.command) }).
+				Style(style.Direction(style.Vertical), style.Align(style.Center), style.Gap(space(0.5)), style.Basis(style.Auto), style.Grow(1), style.Shrink(1), style.Padding(space(1), space(0.5))).
+				Children(func() {
+					// Segmented makes the name first.
+					ui.Row().Style(style.Order(-1), style.Gap(space(1)), style.Align(style.Center)).Children(func() {
+						ui.Icon(tab.icon).Style(style.FontSize(iconTool))
+						tab.marks()
+					})
+				})
 		}
-		bar.Choice(int(tabWalkthrough)).Children(func() { app.targetMark(review.TargetOverview) })
-		bar.Choice(int(tabComments)).Children(func() { countBadge(app.openComments) })
 	})
 	ui.DynamicOn(func() tab { return app.nav.Get().tab }, func(tab tab) {
 		switch tab {

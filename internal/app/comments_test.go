@@ -2,6 +2,7 @@ package app
 
 import (
 	"fmt"
+	"math"
 	"slices"
 	"strings"
 	"testing"
@@ -136,4 +137,33 @@ func TestCommentOnAGoneFileOpensItsThread(t *testing.T) {
 	if app.page() != (page{kind: kindFeedback}) || app.threadID() != thread.ID {
 		t.Errorf("page %q, thread %q", app.page().String(), app.threadID())
 	}
+}
+
+// TestTabNamesFitANarrowSidebar shows the names in full, also beside a
+// count of two digits. The tabs share the room left over equally, so a tab
+// is wider than another by the same amount in every sidebar, until the
+// names have to be cut.
+func TestTabNamesFitANarrowSidebar(t *testing.T) {
+	app := newTestApp(t)
+	for range 12 {
+		addComment(app, cacheLines(5, 5), "Why?")
+	}
+	tt := ui.NewTester(app.view, 1300, 800)
+	widerThanCode := func(sidebar float32, name string) float64 {
+		app.sidebarW.Set(sidebar)
+		tt.Frame()
+		tab, ok := tt.Find(name)
+		code, ok2 := tt.Find("Code")
+		if !ok || !ok2 {
+			t.Fatalf("no tab %q: %q", name, tt.Texts())
+		}
+		return float64(tab.W - code.W)
+	}
+	for _, name := range []string{"Walkthrough", "Comments"} {
+		full, narrow := widerThanCode(400, name), widerThanCode(220, name)
+		if math.Abs(full-narrow) > 0.1 {
+			t.Errorf("%s is %.1f wider than Code in a narrow sidebar, want %.1f", name, narrow, full)
+		}
+	}
+	snapshot(t, tt, "tabs-narrow")
 }
