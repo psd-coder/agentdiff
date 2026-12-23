@@ -107,6 +107,7 @@ When the agent CLI lives in a dev container, set Command in Settings > Agent to 
 - **Your own prompts**: rewrite any prompt the app sends, in Settings or in `.agentdiff/prompts/` of a repository. Ask for your own sections, as a list of risks, next to the steps. The app still reads the answer, so snippets, Go deeper and threads keep working.
 - **Files grouped by intent**: the agent puts every changed file into a group, in the order you should read them. Without an explanation, files are grouped by directory.
 - **Any scope**: uncommitted changes (untracked files included), any branch against any base without a checkout, a single commit of that branch, or a custom `from..to` range. The branch picker also opens other worktrees of the repository.
+- **Re-indented code**: the ¶ button next to Split and Unified ignores whitespace in every diff. When a change wraps a block of code and moves it to the right, the diff then marks the lines whose code changed and shows the re-indented ones as unchanged. The line counts still come from `git diff`, so they include the re-indented lines.
 - **Links to the code**: code in an answer that names a changed file, as `cache.go:6`, is a link. It opens the diff of the file with those lines selected.
 - **Comments anywhere**: click `+` in the gutter, select line numbers, comment on a whole file or on one part of the explanation.
 - **Separate discussion threads**: the first question of a thread forks the agent session that wrote the explanation, so it starts with that context. Later questions go on in the thread's own session, and threads never mix.
@@ -258,7 +259,7 @@ The app saves everything under `~/Library/Application Support/AgentDiff/` on mac
 
 | File | Holds |
 | --- | --- |
-| `config.json` | global settings, the prompts you changed, recent repositories, split or unified diff, the width of the left side of a split diff, flat or grouped file list, hidden viewed files, the commands you ran last from the command palette, the shortcuts you changed, the theme and the code theme |
+| `config.json` | global settings, the prompts you changed, recent repositories, split or unified diff, the width of the left side of a split diff, ignored whitespace, flat or grouped file list, hidden viewed files, the commands you ran last from the command palette, the shortcuts you changed, the theme and the code theme |
 | `reviews/<repo hash>/<scope>.json` | explanation, groups, threads, and viewed files of one scope. The hash is of the repository path, so a moved repository starts with empty reviews |
 | `reviews/<repo hash>/<scope>.runs/<run>.jsonl` | the raw log of one agent run: the run's details on the first line, then one line per command, prompt, output line, stderr line and exit. `<run>.usage.json` next to it holds the tokens the run spent. Each review keeps its last 50 runs. The logs hold the file contents the agent read |
 

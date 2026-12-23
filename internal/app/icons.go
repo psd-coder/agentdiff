@@ -49,4 +49,7 @@ var (
 	forwardIcon  = icon(`<path d="m9 18 6-6-6-6"/>`)
 	logIcon      = icon(`<path d="M15 12h-5M15 8h-5"/><path d="M19 17V5a2 2 0 0 0-2-2H4"/><path d="M8 21h12a2 2 0 0 0 2-2v-1a1 1 0 0 0-1-1H11a1 1 0 0 0-1 1v1a2 2 0 1 1-4 0V5a2 2 0 1 0-4 0v2a1 1 0 0 0 1 1h3"/>`)
 	keyboardIcon = icon(`<rect x="2" y="4" width="20" height="16" rx="2"/><path d="M6 8h.01M10 8h.01M14 8h.01M18 8h.01M8 12h.01M12 12h.01M16 12h.01M7 16h10"/>`)
+	// whitespaceIcon is a pilcrow, the sign editors use for the invisible
+	// characters.
+	whitespaceIcon = icon(`<path d="M13 4v16M17 4v16M19 4H9.5a4.5 4.5 0 0 0 0 9H13"/>`)
 )
