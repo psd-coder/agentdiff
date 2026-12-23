@@ -10,27 +10,32 @@ import (
 )
 
 // TestScopeKeepsPage opens the first commit, which has cache/cache.go and
-// lacks api/handler.go, from each kind of page.
+// lacks api/handler.go, from pages of each tab.
 func TestScopeKeepsPage(t *testing.T) {
 	all := page{kind: kindAll}
 	for _, test := range []struct {
-		name     string
-		from, to page
+		name string
+		tab  tab
+		from page
+		to   page
 	}{
-		{"overview", overview, overview},
-		{"all files", all, all},
-		{"comments", page{kind: kindThreads}, page{kind: kindThreads}},
-		{"feedback", page{kind: kindFeedback}, page{kind: kindFeedback}},
-		{"file in both", page{kindFile, "cache/cache.go"}, page{kindFile, "cache/cache.go"}},
-		{"file the commit lacks", page{kindFile, "api/handler.go"}, all},
-		{"group in both", page{kindGroup, "cache"}, page{kindGroup, "cache"}},
-		{"group the commit lacks", page{kindGroup, "api"}, all},
-		{"walk", page{kindWalk, "w1"}, overview},
+		{"overview", tabWalkthrough, overview, overview},
+		{"walk", tabWalkthrough, page{kindWalk, "w1"}, overview},
+		{"file of a step", tabWalkthrough, page{kindFile, "cache/cache.go"}, overview},
+		{"all files", tabCode, all, all},
+		{"file in both", tabCode, page{kindFile, "cache/cache.go"}, page{kindFile, "cache/cache.go"}},
+		{"file the commit lacks", tabCode, page{kindFile, "api/handler.go"}, all},
+		{"group in both", tabCode, page{kindGroup, "cache"}, page{kindGroup, "cache"}},
+		{"group the commit lacks", tabCode, page{kindGroup, "api"}, all},
+		{"comments", tabComments, page{kind: kindThreads}, page{kind: kindThreads}},
+		{"feedback", tabComments, page{kind: kindFeedback}, page{kind: kindFeedback}},
+		{"file of a comment", tabComments, page{kindFile, "cache/cache.go"}, page{kind: kindThreads}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			app := newTestApp(t)
 			app.rev.Get().Walks = []*review.Walk{{ID: "w1", Question: "Why?"}}
 			app.saveReview()
+			app.openTab(test.tab)
 			app.goTo(test.from)
 			tt := ui.NewTester(app.view, 1300, 800)
 			tt.Frame()
@@ -38,6 +43,9 @@ func TestScopeKeepsPage(t *testing.T) {
 			tt.Frame()
 			if app.page() != test.to {
 				t.Errorf("the commit opened on %q, want %q", app.page().String(), test.to.String())
+			}
+			if got := app.nav.Get().tab; got != test.tab {
+				t.Errorf("the commit opened in tab %d, want %d", got, test.tab)
 			}
 			if back, ok := app.backPage(); ok {
 				t.Errorf("Back opens %q of the scope before", back.String())

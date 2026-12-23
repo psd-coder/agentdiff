@@ -155,7 +155,7 @@ func (app *app) stepFile(delta int) {
 	// the full order and skips the files the sidebar hides.
 	for index += delta; index >= 0 && index < len(files); index += delta {
 		if app.listed(files[index]) {
-			app.goTo(page{kindFile, files[index]})
+			app.openInCode(page{kindFile, files[index]})
 			return
 		}
 	}

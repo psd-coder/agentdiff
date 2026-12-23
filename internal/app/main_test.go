@@ -294,15 +294,15 @@ func TestSidebarTooltipShowsShortcut(t *testing.T) {
 		tt.MoveTo(ui.Point{X: box.X + box.W/2, Y: box.Y + box.H/2})
 		tt.Advance(2 * time.Second)
 	}
-	hover("All files diff")
-	if !tt.HasText("All files diff (⌘2)") {
+	hover("Code")
+	if !tt.HasText("Code (⌘2)") {
 		t.Errorf("no shortcut tooltip: %q", tt.Texts())
 	}
 	app.editKeys(func(keymap *keymap) { keymap.assign("go-all", "CmdOrCtrl+Shift+A") })
 	tt.MoveTo(ui.Point{X: 5, Y: 5})
 	tt.Advance(time.Second)
-	hover("All files diff")
-	if !tt.HasText("All files diff (⇧⌘A)") {
+	hover("Code")
+	if !tt.HasText("Code (⇧⌘A)") {
 		t.Errorf("the tooltip keeps the old shortcut: %q", tt.Texts())
 	}
 }
@@ -1128,6 +1128,7 @@ func TestCustomRange(t *testing.T) {
 func TestFileContextMenu(t *testing.T) {
 	app := newTestApp(t)
 	app.cfg.Update(func(cfg *store.Config) { cfg.FlatFiles = true })
+	app.openTab(tabCode)
 	tt := ui.NewTester(app.view, 1300, 800)
 	if err := tt.RightClick("handler.go"); err != nil {
 		t.Fatal(err)
@@ -1596,7 +1597,7 @@ func TestDeleteOpenWalkLeavesNoHistory(t *testing.T) {
 	app.goTo(page{kindWalk, parent.ID})
 	app.goTo(page{kindWalk, child.ID})
 	app.deleteWalk(child)
-	if app.page() != (page{kindWalk, parent.ID}) || slices.Contains(app.nav.Get().history, page{kindWalk, child.ID}) {
+	if app.page() != (page{kindWalk, parent.ID}) || slices.Contains(pagesOf(app.nav.Get().history), page{kindWalk, child.ID}) {
 		t.Fatalf("page %+v, history %+v", app.page(), app.nav.Get().history)
 	}
 	tt := ui.NewTester(app.view, 1300, 800)
@@ -1620,7 +1621,7 @@ func TestDeleteWalkForgetsItsPagesInHistory(t *testing.T) {
 	app.goTo(page{kindWalk, child.ID})
 	app.goTo(page{kindWalk, parent.ID})
 	app.deleteWalk(parent)
-	if app.page() != overview || !slices.Equal(app.nav.Get().history, []page{overview, {kindFile, "cache/cache.go"}}) {
+	if app.page() != overview || !slices.Equal(pagesOf(app.nav.Get().history), []page{overview, {kindFile, "cache/cache.go"}}) {
 		t.Fatalf("page %+v, history %+v", app.page(), app.nav.Get().history)
 	}
 	tt := ui.NewTester(app.view, 1300, 800)
@@ -2166,6 +2167,7 @@ func TestFlatFiles(t *testing.T) {
 	app.rev.Get().Overview = &review.Overview{ID: "ov", Markdown: "x", Groups: []review.Group{
 		{Title: "Cache keys", Files: []string{"cache/cache.go"}}, {Title: "API", Files: []string{"api/handler.go"}},
 	}}
+	app.openTab(tabCode)
 	tt := ui.NewTester(app.view, 1300, 800)
 	tt.Frame()
 	if !shows(tt, "Cache keys") || app.fileOrder()[0] != "cache/cache.go" {
@@ -2200,7 +2202,7 @@ func TestFlatFileRows(t *testing.T) {
 	app.cfg.Update(func(cfg *store.Config) { cfg.FlatFiles = true })
 	app.sidebarW.Set(220)
 	app.runOn("mark-viewed", "api/handler.go")
-	app.goTo(page{kindFile, "cache/cache.go"})
+	app.openInCode(page{kindFile, "cache/cache.go"})
 	tt := ui.NewTester(app.view, 1300, 800)
 	tt.Frame()
 	if row, ok := tt.Find("README.md"); ok {
@@ -2394,6 +2396,7 @@ func TestGroupItem(t *testing.T) {
 	app.rev.Get().Overview = &review.Overview{ID: "ov", Markdown: "x", Groups: []review.Group{
 		{Title: "Cache keys", Files: []string{"cache/cache.go"}}, {Title: "API", Files: []string{"api/handler.go"}},
 	}}
+	app.openTab(tabCode)
 	tt := ui.NewTester(app.view, 1300, 800)
 	tt.Frame()
 	snapshot(t, tt, "group-items")
@@ -3071,11 +3074,9 @@ func TestAllFiles(t *testing.T) {
 	app.rev.Get().Overview = &review.Overview{ID: "ov", Markdown: "x", Groups: []review.Group{
 		{Title: "Cache keys", Files: []string{"cache/cache.go"}}, {Title: "API", Files: []string{"api/handler.go"}},
 	}}
+	app.openTab(tabCode)
 	tt := ui.NewTester(app.view, 1300, 800)
 	tt.Frame()
-	if err := tt.Click("All files diff"); err != nil {
-		t.Fatal(err)
-	}
 	tt.Advance(time.Second)
 	if app.page() != (page{kind: kindAll}) {
 		t.Fatalf("page %q", app.page().String())

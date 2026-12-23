@@ -253,9 +253,9 @@ func (app *app) deleteWalk(walk *review.Walk) {
 	switch {
 	case !app.pageGone(app.page()):
 	case app.rev.Get().Walk(walk.Parent) != nil:
-		app.replacePage(page{kindWalk, walk.Parent})
+		app.replacePlace(app.nav.Get().follow(page{kindWalk, walk.Parent}))
 	default:
-		app.replacePage(app.versionPage(app.rev.Get().OverviewOf(walk.Parent)))
+		app.replacePlace(app.nav.Get().follow(app.versionPage(app.rev.Get().OverviewOf(walk.Parent))))
 	}
 	app.leaveGone()
 	app.saveReview()
