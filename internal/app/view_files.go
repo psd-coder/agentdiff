@@ -27,6 +27,10 @@ const (
 	cardGap        = 24
 	// pageInset is how far the content of a page is from its sides.
 	pageInset = 12
+	// wideHeader is the width from which the header of a file page has room
+	// for the whitespace button next to the button that comments on the
+	// selected lines.
+	wideHeader = 740
 	// bigFileLines is how many changed lines fold a card from the start:
 	// an open card lays out all its lines in each frame.
 	bigFileLines = 1000
@@ -71,7 +75,7 @@ func (app *app) groupPage(id string) {
 			})
 			app.cmdButton("mark-group-viewed", id, "Mark all as viewed")
 			app.cmdButton("mark-group-not-viewed", id, "Mark all as not viewed")
-			app.layoutSwitch()
+			app.diffOptions()
 		})
 	})
 }
@@ -103,7 +107,7 @@ func (app *app) allPage() {
 			ui.Spacer()
 			app.cmdButton("mark-all-viewed", "", "Mark all as viewed")
 			app.cmdButton("mark-all-not-viewed", "", "Mark all as not viewed")
-			app.layoutSwitch()
+			app.diffOptions()
 		})
 	})
 }
@@ -281,6 +285,7 @@ func (app *app) fileHeader(diff *fileDiff, onPage bool) ui.Element {
 		})
 		app.cmdButton("comment-file", change.Path, "Comment on file")
 		if onPage {
+			ui.Show(func() bool { return !diff.selected.Get().any || head.Size().Get().Width >= wideHeader }, app.whitespaceToggle)
 			app.layoutSwitch()
 		}
 		app.cmdCheckbox("mark-viewed", "mark-not-viewed", change.Path, "Viewed")
@@ -301,6 +306,16 @@ func (app *app) foldButton(file string) {
 	ghostButton().Expanded(open).Label(named("Fold", "Unfold")).Tooltip(named("Fold the diff", "Unfold the diff")).
 		OnClick(func() { app.setFolded(file, !app.isFolded(file)) }).
 		Children(func() { disclosureArrow(open) })
+}
+
+// diffOptions set how every diff in the app shows its changes.
+func (app *app) diffOptions() {
+	app.whitespaceToggle()
+	app.layoutSwitch()
+}
+
+func (app *app) whitespaceToggle() {
+	app.cmdToggle("ignore-whitespace", "show-whitespace", whitespaceIcon, "Ignore whitespace")
 }
 
 // layoutSwitch picks split or unified diffs, for every diff in the app.

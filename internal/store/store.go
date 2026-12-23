@@ -32,6 +32,9 @@ type Config struct {
 	// DiffSplit is the percentage of the width the old side takes in a
 	// split diff, 0 for half.
 	DiffSplit float32 `json:"diffSplit,omitempty"`
+	// IgnoreWhitespace shows lines that differ only in whitespace as
+	// unchanged in every diff.
+	IgnoreWhitespace bool `json:"ignoreWhitespace,omitempty"`
 	// FlatFiles lists the files in the sidebar by path instead of in
 	// their review groups.
 	FlatFiles bool `json:"flatFiles,omitempty"`

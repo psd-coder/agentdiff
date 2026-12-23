@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Added
+
+- The ¶ button next to Split and Unified ignores whitespace in every diff. When a change moves a block of code to the right, the diff marks only the lines whose code changed.
+
 ### Changed
 
 - The macOS app needs macOS 13 or later.

@@ -177,6 +177,10 @@ func (app *app) commands() []*command {
 			run: func(string) { app.setUnified(false) }},
 		{id: "unified-diffs", title: "Show Unified Diffs", can: func(string) bool { return !app.cfg.Get().Unified },
 			run: func(string) { app.setUnified(true) }},
+		{id: "ignore-whitespace", title: "Ignore Whitespace in Diffs", tip: "Ignore whitespace: show lines that only differ in whitespace as unchanged", can: func(string) bool { return !app.cfg.Get().IgnoreWhitespace },
+			run: func(string) { app.setIgnoreWhitespace(true) }},
+		{id: "show-whitespace", title: "Show Whitespace Changes in Diffs", tip: "Show whitespace changes", can: func(string) bool { return app.cfg.Get().IgnoreWhitespace },
+			run: func(string) { app.setIgnoreWhitespace(false) }},
 		{id: "flat-files", title: "List Files by Path", can: func(string) bool { return !app.cfg.Get().FlatFiles },
 			run: func(string) { app.setFlatFiles(true) }},
 		{id: "grouped-files", title: "List Files by Group", can: func(string) bool { return app.cfg.Get().FlatFiles },
@@ -413,9 +417,26 @@ func (app *app) cmdButtonBase(id, target string, button func() ui.Element) {
 // cmdCheckbox shows the commands on and off, a pair of which one applies
 // at a time, as a checkbox on target: checked while off applies.
 func (app *app) cmdCheckbox(on, off, target, label string) ui.Element {
+	return app.cmdPairBase(on, off, target, func(checked *ui.Signal[bool]) ui.Element { return ui.Checkbox(checked, label) })
+}
+
+// cmdToggle is cmdCheckbox as a button with an icon, named label for
+// assistive technology. Its tooltip tells what a click does.
+func (app *app) cmdToggle(on, off string, svg *ui.SVG, label string) {
+	app.cmdPairBase(on, off, "", func(checked *ui.Signal[bool]) ui.Element {
+		return ui.Toggle(checked, "").Label(label).Children(func() { ui.Icon(svg) })
+	}).Tooltip(func() string {
+		if app.applies(app.cmd(on), "") {
+			return app.tooltip(app.cmd(on))
+		}
+		return app.tooltip(app.cmd(off))
+	})
+}
+
+func (app *app) cmdPairBase(on, off, target string, control func(checked *ui.Signal[bool]) ui.Element) ui.Element {
 	checked := bound(func() bool { return app.applies(app.cmd(off), target) })
 	tip := func() string { return app.keyTips([]string{on, off}, []string{app.cmd(on).title, app.cmd(off).title}) }
-	return ui.Checkbox(checked, label).Key(on + target).Tooltip(tip).OnChange(func() {
+	return control(checked).Key(on + target).Tooltip(tip).OnChange(func() {
 		id := off
 		if checked.Peek() {
 			id = on
@@ -570,6 +591,16 @@ func (app *app) deleteThread(id string) {
 
 func (app *app) setUnified(on bool) {
 	app.editConfig(func(cfg *store.Config) { cfg.Unified = on })
+}
+
+func (app *app) setIgnoreWhitespace(on bool) {
+	app.editConfig(func(cfg *store.Config) { cfg.IgnoreWhitespace = on })
+	for _, diff := range app.loaded.Get().diffs {
+		if state := diff.state(); state != nil {
+			state.IgnoreWhitespace = on
+			state.Refresh()
+		}
+	}
 }
 
 func (app *app) setFlatFiles(on bool) {

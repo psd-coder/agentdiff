@@ -828,7 +828,7 @@ func (app *app) setContents(change gitx.FileChange, oldText, newText string, err
 	before.SetLanguage(lang)
 	after.SetLanguage(lang)
 	diff.oldCode, diff.newCode = highlighterOf(before), highlighterOf(after)
-	diff.body.Set(fileBody{state: &editor.DiffState{Old: before, New: after, LineHeight: diffLineHeight, LineSelection: true, Wrap: false}})
+	diff.body.Set(fileBody{state: &editor.DiffState{Old: before, New: after, LineHeight: diffLineHeight, LineSelection: true, Wrap: false, IgnoreWhitespace: app.cfg.Peek().IgnoreWhitespace}})
 	if app.keepSnippets() {
 		app.saveReview()
 	}
