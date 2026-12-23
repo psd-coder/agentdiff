@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/psd-coder/agentdiff/internal/review"
@@ -139,31 +140,41 @@ func TestCommentOnAGoneFileOpensItsThread(t *testing.T) {
 	}
 }
 
-// TestTabNamesFitANarrowSidebar shows the names in full, also beside a
-// count of two digits. The tabs share the room left over equally, so a tab
-// is wider than another by the same amount in every sidebar, until the
-// names have to be cut.
-func TestTabNamesFitANarrowSidebar(t *testing.T) {
+// TestTabsAreEqual also shows a count of two digits, which must not make
+// its tab wider. In a narrow sidebar the names stay in full.
+func TestTabsAreEqual(t *testing.T) {
 	app := newTestApp(t)
 	for range 12 {
 		addComment(app, cacheLines(5, 5), "Why?")
 	}
 	tt := ui.NewTester(app.view, 1300, 800)
-	widerThanCode := func(sidebar float32, name string) float64 {
-		app.sidebarW.Set(sidebar)
-		tt.Frame()
+	tabWidth := func(name string) float64 {
 		tab, ok := tt.Find(name)
-		code, ok2 := tt.Find("Code")
-		if !ok || !ok2 {
+		if !ok {
 			t.Fatalf("no tab %q: %q", name, tt.Texts())
 		}
-		return float64(tab.W - code.W)
+		return float64(tab.W)
 	}
-	for _, name := range []string{"Walkthrough", "Comments"} {
-		full, narrow := widerThanCode(400, name), widerThanCode(220, name)
-		if math.Abs(full-narrow) > 0.1 {
-			t.Errorf("%s is %.1f wider than Code in a narrow sidebar, want %.1f", name, narrow, full)
+	tt.Frame()
+	snapshot(t, tt, "tabs")
+	names := []string{"Walkthrough", "Code", "Comments"}
+	for _, name := range names {
+		if got, want := tabWidth(name), tabWidth("Code"); math.Abs(got-want) > 0.1 {
+			t.Errorf("%s is %.1f wide, want %.1f as Code", name, got, want)
 		}
 	}
+	app.sidebarW.Set(220)
+	tt.Frame()
 	snapshot(t, tt, "tabs-narrow")
+	label := ui.NewTester(func() {
+		for _, name := range names {
+			ui.Text(name).Style(style.FontSize(fontSmall), style.AlignSelf(style.Start))
+		}
+	}, 300, 100)
+	label.Frame()
+	for _, name := range names {
+		if full, _ := label.Find(name); tabWidth(name) < float64(full.W) {
+			t.Errorf("%s is %.1f wide in a narrow sidebar, and its name needs %.1f", name, tabWidth(name), full.W)
+		}
+	}
 }

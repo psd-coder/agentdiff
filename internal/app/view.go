@@ -465,7 +465,8 @@ func (app *app) navSidebar(rows func(end rowMarks)) ui.Element {
 }
 
 // tabs are the tabs of the sidebar, under the changes they are about: an
-// icon and its marks over each name, so that the names fit a narrow sidebar.
+// icon and its marks over each name. They are equally wide, unless a third
+// of a narrow sidebar is too small for a name.
 func (app *app) tabs() {
 	chosen := bound(func() int { return int(app.nav.Get().tab) })
 	tabs := [tabCount]struct {
@@ -483,7 +484,7 @@ func (app *app) tabs() {
 			OnChange(func() { app.openTab(tab(chosen.Peek())) })
 		for index, tab := range tabs {
 			bar.Choice(index).Tooltip(func() string { return app.keyTip(tab.name, tab.command) }).
-				Style(style.Direction(style.Vertical), style.Align(style.Center), style.Gap(space(0.5)), style.Basis(style.Auto), style.Grow(1), style.Shrink(1), style.Padding(space(1), space(0.5))).
+				Style(style.Direction(style.Vertical), style.Align(style.Center), style.Gap(space(0.5)), style.Width(0), style.Grow(1), style.MinWidth(style.MaxContent), style.Padding(space(1), space(0.5))).
 				Children(func() {
 					// Segmented makes the name first.
 					ui.Row().Style(style.Order(-1), style.Gap(space(1)), style.Align(style.Center)).Children(func() {
