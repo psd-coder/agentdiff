@@ -132,6 +132,12 @@ It worked when `build/darwin-<arch>/` holds `AgentDiff.app` and a `.dmg`, with `
 open -n build/darwin-arm64/AgentDiff.app --args "$PWD"
 ```
 
+On a Mac, this script builds the app and puts it into Applications in place of the installed one. macOS opens it without the Privacy & Security step, because an app built on your Mac is not marked as downloaded from the internet. Your settings and reviews stay. If AgentDiff is running, quit it and open it again to use the new build. To install into another folder, add its path to the command.
+
+```bash
+scripts/install-macos.sh
+```
+
 Any Mac, Windows or Linux machine builds the apps of the other systems. A Windows installer needs [NSIS](https://nsis.sourceforge.io) (`brew install makensis` on macOS). Without NSIS, the build only writes `AgentDiff.exe`. A macOS disk image can only be built on a Mac.
 
 ```bash
@@ -306,6 +312,7 @@ A repository can give its own prompts in `.agentdiff/prompts/`, with the file na
 | --- | --- |
 | `go tool mygo dev` | Builds a development app and restarts it on every change. It opens the `agentdiff` repository itself |
 | `go tool mygo build` | Builds `AgentDiff.app` and a `.dmg` into `build/darwin-arm64/` |
+| `scripts/install-macos.sh` | Builds the app from this checkout and installs it into `/Applications` |
 | `go tool mygo build -platform windows/amd64,linux/amd64,linux/arm64` | Builds the Windows app and installer into `build/windows-amd64/`, and the Linux app, archive, `install.sh` and `.deb` into `build/linux-amd64/` and `build/linux-arm64/` |
 | `go build -tags e2e -o /tmp/agentdiff .`, then `MYGO_AUTOMATION=/tmp/agentdiff.sock /tmp/agentdiff` | Starts an app that `go tool mygo-automation` can click, type in and take screenshots of. `go tool mygo-automation skills` prints its guide |
 | `go test ./...` | Runs all tests, with no network and no agent calls |

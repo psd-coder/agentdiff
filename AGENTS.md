@@ -7,6 +7,7 @@ AgentDiff is a native desktop app in Go for macOS, Windows and Linux, built on [
 - `go run . /path/to/repo`: start the app on a repository.
 - `go tool mygo dev`: development build that restarts on every change, opened on this repository.
 - `go tool mygo build`: `AgentDiff.app` and a `.dmg` in `build/darwin-<arch>/`. `-platform windows/amd64,linux/amd64,linux/arm64` cross-builds the Windows and Linux apps. The Windows installer needs NSIS (`makensis`).
+- `scripts/install-macos.sh [folder]`: builds the app and replaces the one in `/Applications`, or in the folder. It changes the user's own installed app, so run it without a folder only when the user asks.
 - `GOOS=windows go vet ./...`: checks that the Windows build compiles. CI runs it.
 - `go build -tags e2e -o <binary> .`, then `HOME=<temp dir> MYGO_AUTOMATION=<socket> <binary> <repo>`: the real app, for `go tool mygo-automation` to click, type in and take screenshots of (`go tool mygo-automation skills` prints the guide). The temporary `HOME` keeps the user's own settings and reviews out of it. It shows what headless tests cannot: the 2x scale of a Retina screen, window sizes and focus.
 - `CGO_ENABLED=0 go test ./...`: all tests, with no network and no agent calls. One test: `go test -run TestName ./internal/app`.
