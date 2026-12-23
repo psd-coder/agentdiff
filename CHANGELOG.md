@@ -11,7 +11,7 @@
 ### Changed
 
 - The macOS app needs macOS 13 or later.
-- The sidebar has three tabs under the name of the scope: Walkthrough, Code and Comments. The list of files is in the Code tab, so it does not fill the sidebar while you read the overview.
+- The sidebar has three tabs under the name of the scope, each with an icon: Walkthrough, Code and Comments. The list of files is in the Code tab, so it does not fill the sidebar while you read the overview.
 - The tab stays when you open another commit or scope. Before, another scope always opened on Overview. In the Code tab, a file or a group that the new scope does not have becomes All files diff.
 - Questions & comments and Feedback are one tab, Comments. It lists the comments and questions, and the feedback for the agent opens beside them.
 - Cmd+1 to Cmd+3 open the tabs, and Cmd+4 does nothing by default. The Questions & Comments command is gone, with any shortcut you gave it.
