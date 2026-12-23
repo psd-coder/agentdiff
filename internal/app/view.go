@@ -449,7 +449,7 @@ type rowMarks func(id string, fn func())
 
 // navSidebar is a sidebar whose rows open pages. rows makes them.
 func (app *app) navSidebar(rows func(end rowMarks)) ui.Element {
-	chosen := bound(func() string { return app.nav.Get().row() })
+	chosen := bound(app.chosenRow)
 	focused := ui.NewSignal(false)
 	end := func(id string, fn func()) {
 		rowEnd(func() bool { return focused.Get() && chosen.Get() == id }, fn)
@@ -458,7 +458,10 @@ func (app *app) navSidebar(rows func(end rowMarks)) ui.Element {
 	// The sidebar hears OnFocus itself, for the color of the chosen row.
 	ui.Watch(bar.Focused, func(in, _ bool) { focused.Set(in) })
 	return bar.Style(sidebarBackground()).
-		OnChange(func() { app.openRow(chosen.Peek()) })
+		OnChange(func() {
+			app.openRow(chosen.Peek())
+			app.replyFocus = false
+		})
 }
 
 // tabs are the tabs of the sidebar, under the changes they are about.
@@ -469,7 +472,7 @@ func (app *app) tabs() {
 		bar := ui.Segmented(chosen, names...)
 		bar.Label("Sidebar").Style(style.Width(style.Fill), style.FontSize(fontSmall)).
 			OnChange(func() { app.openTab(tab(chosen.Peek())) })
-		for index, id := range []string{"go-overview", "go-all", "go-threads"} {
+		for index, id := range []string{"go-overview", "go-all", "go-feedback"} {
 			bar.Choice(index).Style(style.Basis(style.Auto), style.Grow(1), style.Shrink(1), style.Padding(space(1), space(1.5)), style.Gap(space(1))).
 				Tooltip(func() string { return app.keyTip(names[index], id) })
 		}
@@ -486,19 +489,6 @@ func (app *app) tabs() {
 			app.commentNav()
 		}
 	})
-}
-
-func (app *app) commentNav() {
-	app.navSidebar(func(end rowMarks) {
-		threads := page{kind: kindThreads}
-		ui.SidebarItem(threads.String(), messageIcon, "Questions & comments").Children(func() {
-			end(threads.String(), func() { countBadge(func() int { return len(app.rev.Get().Threads) }) })
-		})
-		feedback := page{kind: kindFeedback}
-		ui.SidebarItem(feedback.String(), sendIcon, "Feedback").Children(func() {
-			end(feedback.String(), func() { countBadge(app.feedbackCount) })
-		})
-	}).Style(style.Grow(1), style.Shrink(1), style.MinHeight(0)).Label("Comments")
 }
 
 // openComments counts the comments that are not resolved.
@@ -689,19 +679,29 @@ func (app *app) fileNavItem(file fileItem, end rowMarks) ui.Element {
 		}
 	}
 	if file.folder {
-		// SidebarItem makes the name first, so the name takes the first
-		// cell and the marks after it the second. The marks keep their
-		// width, and the name is cut only when the row is too narrow.
-		item.Style(style.Columns(style.Tracks(style.Fr(1), style.FitContent())), style.Align(style.Center), style.GapY(space(0.25)))
+		twoLineItem(item)
 	}
 	return item.Children(func() {
 		end(to.String(), marks)
 		if file.folder {
-			// Opacity keeps the row's text color, so the folder stays
-			// readable on the accent of the chosen row.
-			ui.Text(path.Dir(file.path)).TruncateStart().Style(style.FontSize(fontTiny), style.Opacity(0.7), style.SingleLine(true), style.ColumnStart(1), style.RowStart(2))
+			secondLine(path.Dir(file.path))
 		}
 	})
+}
+
+// twoLineItem gives an item of a sidebar room for a secondLine. The item
+// makes its label first, so the label takes the first cell and the marks
+// after it the second. The marks keep their width, and the label is cut
+// only when the row is too narrow.
+func twoLineItem(item ui.Element) ui.Element {
+	return item.Style(style.Columns(style.Tracks(style.Fr(1), style.FitContent())), style.Align(style.Center), style.GapY(space(0.25)))
+}
+
+// secondLine is the line under the label of a twoLineItem. Its opacity
+// keeps the text color of the row, so it stays readable on the accent of
+// the chosen row.
+func secondLine(text string) {
+	ui.Text(text).TruncateStart().Style(style.FontSize(fontTiny), style.Opacity(0.7), style.SingleLine(true), style.ColumnStart(1), style.RowStart(2))
 }
 
 // mainKey is what the main part of the window shows: a page of a review,
@@ -722,8 +722,6 @@ func (app *app) main() {
 			switch key.page.kind {
 			case kindOverview:
 				app.overviewPage(key.page.key)
-			case kindThreads:
-				app.threadsPage()
 			case kindFeedback:
 				app.feedbackPage()
 			case kindAll:

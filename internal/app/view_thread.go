@@ -1,7 +1,6 @@
 package app
 
 import (
-	"slices"
 	"strings"
 	"time"
 
@@ -159,33 +158,16 @@ func (app *app) threadComposer(id string) {
 	})
 }
 
-func (app *app) threadsPage() {
-	app.pageScroll(page{kind: kindThreads}).Style(style.Grow(1), style.MinHeight(0), style.Width(style.Fill)).Children(func() {
-		pageColumn().Style(style.Gap(space(2.5))).Children(func() {
-			pageTitle("Questions")
-			app.questionsList()
-			pageTitle("Comments").Style(style.Margin(space(4), 0, 0, 0))
-			written := func(th *review.Thread) bool { return len(th.Messages) > 0 }
-			app.threadRows(written)
-			ui.Show(func() bool { return !slices.ContainsFunc(app.rev.Get().Threads, written) }, func() {
-				ui.Text("No comments yet. Click + next to a line in a diff, select line numbers, or use Discuss on the overview.").Style(style.TextColor(style.Palette.TextMuted))
-			})
-		})
-	})
-}
-
 // threadItem is a thread in a list of threads.
-type threadItem struct {
-	id, label, text, meta, file string
-}
+type threadItem struct{ id, label, text, meta string }
 
-// threadRows lists the threads of the review that keep reports.
-func (app *app) threadRows(keep func(*review.Thread) bool) {
+// generalThreads lists the threads about the change set as a whole.
+func (app *app) generalThreads() {
 	items := func() []threadItem {
 		var items []threadItem
 		for _, th := range app.rev.Get().Threads {
-			if keep(th) {
-				items = append(items, threadItem{th.ID, th.Anchor.Label(), excerpt(firstMessage(th), 300), app.threadMeta(th), th.Anchor.File})
+			if th.Anchor.Kind == review.AnchorGeneral && len(th.Messages) > 0 {
+				items = append(items, threadItem{th.ID, th.Anchor.Label(), excerpt(firstMessage(th), 300), app.threadMeta(th)})
 			}
 		}
 		return items
@@ -194,12 +176,7 @@ func (app *app) threadRows(keep func(*review.Thread) bool) {
 		linkCard().ContextMenu(func(m *ui.Menu) {
 			app.cmdMenu(m, item.id, "resolve-thread", "reopen-thread", "include-thread", "exclude-thread",
 				"", "stop-thread", "thread-log", "", "delete-thread")
-		}).OnClick(func() {
-			app.openThread(item.id)
-			if item.file != "" {
-				app.goTo(page{kindFile, item.file})
-			}
-		}).Children(func() {
+		}).OnClick(func() { app.openThread(item.id) }).Children(func() {
 			anchorLabel(item.label)
 			ui.Text(item.text).Style(style.MaxLines(2))
 			ui.Row().Style(style.Gap(space(2)), style.Align(style.Center)).Children(func() {

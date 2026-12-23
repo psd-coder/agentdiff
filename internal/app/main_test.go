@@ -1546,7 +1546,7 @@ func TestThreadRowShowsWhetherTheLatestAnswerFailed(t *testing.T) {
 			app := newTestApp(t)
 			th := app.rev.Get().AddThread(review.Anchor{Kind: review.AnchorGeneral})
 			th.Messages = []review.Message{{Role: review.RoleUser, Text: "Why?"}, {Role: review.RoleAgent, Err: tc.err}}
-			app.goTo(page{kind: kindThreads})
+			app.openTab(tabComments)
 			tt := ui.NewTester(app.view, 1300, 800)
 			tt.Frame()
 			if !tt.HasText("Why?") {
@@ -1727,7 +1727,7 @@ func TestQuestionPanel(t *testing.T) {
 	snapshot(t, tt, "question")
 
 	app.closeQuestion()
-	app.goTo(page{kind: kindThreads})
+	app.openTab(tabComments)
 	tt.Frame()
 	if !tt.HasText("1 follow-ups") && !tt.HasText("Jan") {
 		t.Logf("texts %q", tt.Texts())

@@ -331,7 +331,10 @@ func (app *app) composer[Value ui.StringValue](key string, placeholder Value, se
 		}
 	}
 	ui.Column().Style(style.Gap(space(2)), style.Padding(space(2.5), space(3)), style.BorderColor(style.Palette.Border), style.BorderWidth(1, 0, 0, 0)).Children(func() {
-		ui.TextArea(draft).Lines(3, 10).Placeholder(placeholder).OnSubmit(submit).Key("draft-" + key).AutoFocus()
+		text := ui.TextArea(draft).Lines(3, 10).Placeholder(placeholder).OnSubmit(submit).Key("draft-" + key)
+		if app.replyFocus {
+			text.AutoFocus()
+		}
 		ui.Row().Style(style.Gap(space(2)), style.Align(style.Center)).Children(func() {
 			smallCaption(app.platform.cmdEnter() + " asks the agent").Style(style.Grow(1))
 			buttons(draft, submit)
