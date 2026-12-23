@@ -81,7 +81,7 @@ One of the three lists of the sidebar for the open scope: Walkthrough, Code or C
 _Avoid_: mode, view
 
 **Outline**:
-The rows of the Walkthrough tab: the steps and section items of the overview, with the code and the deeper walkthroughs of the chosen one.
+The rows of the Walkthrough tab: the steps and section items of the overview. The one that the page is scrolled to is marked. A step also lists its deeper walkthroughs while the reviewer is in one of them.
 _Avoid_: table of contents, tree
 
 **User setup**:

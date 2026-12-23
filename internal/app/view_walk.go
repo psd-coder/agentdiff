@@ -30,20 +30,20 @@ type reveal struct {
 }
 
 // walkthrough shows a summary, its steps and its sections. parent is the
-// walk they belong to, empty for the overview.
-func (app *app) walkthrough(parent string, walkthrough *review.Walkthrough) {
+// walk they belong to, empty for the overview. parts takes the cards of
+// the overview, and is nil for a deeper walkthrough.
+func (app *app) walkthrough(parent string, walkthrough *review.Walkthrough, parts *partCards) {
 	if walkthrough.Summary != "" {
 		leadText(walkthrough.Summary).Selectable()
 	}
-	inOutline := app.rev.Peek().Walk(parent) == nil
 	part := func(section, index int) outlineItem {
-		if !inOutline {
+		if parts == nil {
 			return outlineItem{}
 		}
-		return outlineItem{section, index + 1, 0}
+		return outlineItem{section, index + 1}
 	}
 	for i, step := range walkthrough.Steps {
-		app.stepCard(parent, i, step, part(0, i))
+		parts.add(app.stepCard(parent, i, step, part(0, i)), part(0, i))
 	}
 	for s, sec := range walkthrough.Sections {
 		if sec.Title != "" {
@@ -53,7 +53,7 @@ func (app *app) walkthrough(parent string, walkthrough *review.Walkthrough) {
 			label := app.pathLabel(parent, sec.Title, itemTitle(it, i))
 			discuss := func(menu *ui.Menu) { app.discussItem(menu, label, it.Text) }
 			card := outlineCard().Style(style.Gap(space(1.5)))
-			app.scrollToPart(card, part(s+1, i))
+			parts.add(card, part(s+1, i))
 			app.discussMenu(card, label, it.Text)
 			card.Children(func() {
 				ui.Row().Style(style.Gap(space(2)), style.Align(style.Center)).Children(func() {
@@ -88,28 +88,14 @@ func (app *app) stepLinks(parent, step string) stepLinks {
 	return links
 }
 
-// scrollToPart scrolls the page to the card of a part of the overview once
-// the part is chosen in the sidebar.
-func (app *app) scrollToPart(card ui.Element, part outlineItem) {
-	if part == (outlineItem{}) {
-		return
-	}
-	ui.Watch(app.jump.Get, func(wanted, _ outlineItem) {
-		if wanted == part {
-			app.jump.Set(outlineItem{})
-			card.ScrollIntoView(ui.ScrollIntoViewOptions{Align: style.Start})
-		}
-	})
-}
-
 // refViews shows the snippets of a part of a page. A snippet of a part of
 // the overview keeps that part chosen in the sidebar beside its diff.
 func (app *app) refViews(refs []review.Ref, part outlineItem, discuss func(*ui.Menu)) {
-	for i, ref := range refs {
+	for _, ref := range refs {
 		app.refView(ref, discuss, func() {
 			app.openRef(ref)
 			if part != (outlineItem{}) {
-				app.choosePart(outlineItem{part.section, part.index, i + 1})
+				app.choosePart(part)
 			}
 		})
 	}
@@ -117,9 +103,8 @@ func (app *app) refViews(refs []review.Ref, part outlineItem, discuss func(*ui.M
 
 // stepCard shows a step of parent. part is the step in the sidebar, none
 // for a step of a deeper walkthrough.
-func (app *app) stepCard(parent string, index int, step review.Step, part outlineItem) {
+func (app *app) stepCard(parent string, index int, step review.Step, part outlineItem) ui.Element {
 	card := card().Style(style.Gap(space(2.5)))
-	app.scrollToPart(card, part)
 	label := app.pathLabel(parent, step.Title)
 	app.discussMenu(card, label, step.Text)
 	discuss := func(menu *ui.Menu) { app.discussItem(menu, label, step.Text) }
@@ -145,6 +130,7 @@ func (app *app) stepCard(parent string, index int, step review.Step, part outlin
 		})
 		ui.For(func() []string { return app.stepLinks(parent, step.ID).asked }, itself, app.walkRow)
 	})
+	return card
 }
 
 // walkRow links to a walk from the page above it.
@@ -591,7 +577,7 @@ func (app *app) showWalk(id string, body walkBody) {
 			ui.Button("Start now").OnClick(func() { app.runner.startNow(app.rev.Get(), id) })
 		})
 	case body.content != nil:
-		app.walkthrough(id, body.content)
+		app.walkthrough(id, body.content, nil)
 	case body.markdown != "":
 		app.markdown(body.markdown)
 	}

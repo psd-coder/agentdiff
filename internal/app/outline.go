@@ -3,31 +3,22 @@ package app
 import (
 	"cmp"
 	"fmt"
-	"path"
-	"strings"
 
 	"github.com/psd-coder/agentdiff/internal/review"
 )
 
-// outlineItem names a part of the overview: a step, an item of a section,
-// or one of the code references in it. The numbers start at 1, so the zero
-// value names nothing. Section is 0 for a step, and ref is 0 for the step
-// or the item itself.
-type outlineItem struct{ section, index, ref int }
+// outlineItem names a part of the overview: a step, or an item of a
+// section. The numbers start at 1, so the zero value names nothing.
+// Section is 0 for a step.
+type outlineItem struct{ section, index int }
 
-// whole is the step or the item that a reference is in.
-func (item outlineItem) whole() outlineItem { return outlineItem{item.section, item.index, 0} }
-
-func (item outlineItem) String() string {
-	return fmt.Sprintf("item:%d.%d.%d", item.section, item.index, item.ref)
-}
+func (item outlineItem) String() string { return fmt.Sprintf("item:%d.%d", item.section, item.index) }
 
 type outlineKind uint8
 
 const (
 	outlineHeading outlineKind = iota
 	outlinePart
-	outlineRef
 	outlineWalk
 )
 
@@ -52,9 +43,9 @@ func (app *app) openWalkthrough() (*review.Overview, *review.Walkthrough) {
 	return ov, app.overviewBody(ov).walk
 }
 
-// outline lists the steps and the sections of the overview. The part
-// chosen also shows its code and its deeper walkthroughs. A walkthrough
-// into a step the overview does not show comes at the end.
+// outline lists the steps and the sections of the overview. The deeper
+// walkthroughs of a step only show while one of them is open. A
+// walkthrough into a step the overview does not show comes at the end.
 func (app *app) outline() []outlineRow {
 	ov, walkthrough := app.openWalkthrough()
 	top := ""
@@ -67,10 +58,17 @@ func (app *app) outline() []outlineRow {
 		if len(walkthrough.Steps) > 0 {
 			rows = append(rows, outlineRow{kind: outlineHeading, id: "heading:0", title: "Steps"})
 		}
+		open := app.openStep()
 		for i, step := range walkthrough.Steps {
+			row := app.partRow(outlineItem{0, i + 1}, fmt.Sprintf("%d. %s", i+1, step.Title), step.Title)
 			walk := app.stepLinks(top, step.ID).deeper
 			listed[walk] = true
-			rows = append(rows, app.partRows(outlineItem{0, i + 1, 0}, fmt.Sprintf("%d. %s", i+1, step.Title), step.Title, step, walk)...)
+			if walk == "" || step.ID != open {
+				row.walk = walk
+				rows = append(rows, row)
+				continue
+			}
+			rows = append(append(rows, row), app.walkRows(walk, "Deeper walkthrough", 1)...)
 		}
 		for i, section := range walkthrough.Sections {
 			if section.Title != "" {
@@ -78,7 +76,7 @@ func (app *app) outline() []outlineRow {
 			}
 			for j, it := range section.Items {
 				title := itemTitle(it, j)
-				rows = append(rows, app.partRows(outlineItem{i + 1, j + 1, 0}, title, app.pathLabel(top, section.Title, title), it, "")...)
+				rows = append(rows, app.partRow(outlineItem{i + 1, j + 1}, title, app.pathLabel(top, section.Title, title)))
 			}
 		}
 	}
@@ -95,26 +93,10 @@ func itemTitle(item review.Step, index int) string {
 	return cmp.Or(item.Title, fmt.Sprintf("Item %d", index+1))
 }
 
-// partRows are the rows of a step or an item of a section. label names it
-// for its threads, and walk is its deeper walkthrough.
-func (app *app) partRows(item outlineItem, title, label string, part review.Step, walk string) []outlineRow {
-	row := outlineRow{kind: outlinePart, id: item.String(), title: title, tip: title, item: item, walk: walk, threads: len(app.rev.Get().ThreadsOnSection(label))}
-	if app.chosenPart() != item {
-		return []outlineRow{row}
-	}
-	row.walk = ""
-	rows := []outlineRow{row}
-	for i, ref := range part.Refs {
-		if diff := app.loaded.Get().diffs[ref.File]; diff == nil || diff.body.Get().state == nil {
-			continue
-		}
-		to := outlineItem{item.section, item.index, i + 1}
-		rows = append(rows, outlineRow{kind: outlineRef, id: to.String(), title: strings.TrimSuffix(path.Base(ref.Label()), " (+)"), tip: ref.Label(), item: to, depth: 1})
-	}
-	if walk != "" {
-		rows = append(rows, app.walkRows(walk, "Deeper walkthrough", 1)...)
-	}
-	return rows
+// partRow is the row of a step or an item of a section. label names it for
+// its threads.
+func (app *app) partRow(item outlineItem, title, label string) outlineRow {
+	return outlineRow{kind: outlinePart, id: item.String(), title: title, tip: title, item: item, threads: len(app.rev.Get().ThreadsOnSection(label))}
 }
 
 // walkRows are the rows of a deeper walkthrough and of the ones under it.
@@ -128,41 +110,26 @@ func (app *app) walkRows(id, title string, depth int) []outlineRow {
 	return rows
 }
 
-// chosenPart is the step or the item of a section the reader is in: the
-// one chosen, or the step above the deeper walkthrough on screen.
-func (app *app) chosenPart() outlineItem {
-	here := app.nav.Get().place
-	if here.from.kind != kindWalk {
-		return here.item.whole()
+// openStep is the id of the step above the deeper walkthrough on screen,
+// or "".
+func (app *app) openStep() string {
+	here := app.nav.Get().from
+	if here.kind != kindWalk {
+		return ""
 	}
-	_, walkthrough := app.openWalkthrough()
-	path := app.rev.Get().WalkPath(here.from.key)
-	if walkthrough == nil || len(path) == 0 {
-		return outlineItem{}
+	if path := app.rev.Get().WalkPath(here.key); len(path) > 0 {
+		return path[0].StepID
 	}
-	for i, step := range walkthrough.Steps {
-		if step.ID == path[0].StepID {
-			return outlineItem{0, i + 1, 0}
-		}
-	}
-	return outlineItem{}
+	return ""
 }
 
 // openRow opens what a row of a sidebar leads to: a part of the overview,
-// its code, or a page.
+// a comment, or a page.
 func (app *app) openRow(id string) {
 	for _, row := range app.outline() {
-		if row.id != id {
-			continue
-		}
-		switch row.kind {
-		case outlinePart:
+		if row.id == id && row.kind == outlinePart {
 			app.openPart(row.item)
 			return
-		case outlineRef:
-			app.openPartRef(row.item)
-			return
-		case outlineHeading, outlineWalk:
 		}
 	}
 	if app.openComment(id) {
@@ -185,18 +152,6 @@ func (app *app) openPart(item outlineItem) {
 	app.goTo(app.versionPage(ov))
 	app.choosePart(item)
 	app.jump.Set(item)
-}
-
-// openPartRef opens the diff of a code reference of the overview, and
-// keeps the part it is in beside the diff.
-func (app *app) openPartRef(item outlineItem) {
-	_, walkthrough := app.openWalkthrough()
-	parts := walkthrough.Steps
-	if item.section > 0 {
-		parts = walkthrough.Sections[item.section-1].Items
-	}
-	app.openRef(parts[item.index-1].Refs[item.ref-1])
-	app.choosePart(item)
 }
 
 func (app *app) choosePart(item outlineItem) {
