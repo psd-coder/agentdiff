@@ -5,6 +5,7 @@
 ### Added
 
 - The ¶ button next to Split and Unified ignores whitespace in every diff. When a change moves a block of code to the right, the diff marks only the lines whose code changed.
+- Escape goes back a page when there is no panel or dialog to close.
 
 ### Changed
 

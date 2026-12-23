@@ -203,7 +203,7 @@ This section names the keys of macOS. On Windows and Linux, Ctrl replaces Cmd, A
 | Keys | What it does |
 | --- | --- |
 | Cmd+[ and Cmd+], or the mouse's back and forward buttons | Back and forward through the pages you opened |
-| Escape | Closes the side panel on top: a thread or question, then the agent log |
+| Escape | Closes the side panel on top: a thread or question, then the agent log. With no panel open, it goes back a page. In a text field on the page, the first press only leaves the field |
 | Cmd+1, Cmd+2, Cmd+3, Cmd+4 | Overview, All files diff, Questions & comments, Feedback, in the order of the sidebar |
 | Option+Cmd+Down, Option+Cmd+Up | Next and previous file, in review order |
 | Cmd+Shift+C, Cmd+Shift+F | Move the keyboard focus to the list of changes or to the list of files. In the list of files it stays on the open file or group, or opens the first file |

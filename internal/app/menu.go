@@ -113,15 +113,21 @@ func (app *app) keys() {
 }
 
 // escape closes the side panel on top: a thread or question, then the
-// agent log.
+// agent log. With no panel open it leaves the field the user types in, or
+// goes back a page. A held key does one of these, once.
 func (app *app) escape() {
 	switch {
+	case ui.Current().ShortcutRepeated():
 	case app.threadID() != "":
 		app.closeThread()
 	case app.questionOpen():
 		app.closeQuestion()
 	case app.logOpen.Get():
 		app.logOpen.Set(false)
+	case ui.Current().FocusTakesText():
+		ui.Current().Blur()
+	default:
+		app.goBack()
 	}
 }
 
