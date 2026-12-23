@@ -9,7 +9,6 @@ type pageKind int
 
 const (
 	kindOverview pageKind = iota
-	kindThreads
 	kindFeedback
 	kindAll
 	kindWalk
@@ -31,7 +30,6 @@ var overview = page{kind: kindOverview}
 // string form is the widget key of the page and its sidebar id.
 var pageNames = map[pageKind]string{
 	kindOverview: "overview",
-	kindThreads:  "threads",
 	kindFeedback: "feedback",
 	kindAll:      "all",
 	kindWalk:     "walk:",
@@ -78,7 +76,7 @@ func (page page) tab() (tab, bool) {
 		return tabWalkthrough, true
 	case kindAll, kindGroup:
 		return tabCode, true
-	case kindThreads, kindFeedback:
+	case kindFeedback:
 		return tabComments, true
 	case kindFile:
 	}
@@ -98,7 +96,7 @@ type place struct {
 
 // home is the first page of the tab.
 func (tab tab) home() place {
-	first := [tabCount]page{tabWalkthrough: overview, tabCode: {kind: kindAll}, tabComments: {kind: kindThreads}}[tab]
+	first := [tabCount]page{tabWalkthrough: overview, tabCode: {kind: kindAll}, tabComments: {kind: kindFeedback}}[tab]
 	return place{page: first, tab: tab, from: first}
 }
 
@@ -112,11 +110,11 @@ func (here place) follow(to page) place {
 	return here
 }
 
-// row is the id of the row that the sidebar shows chosen. A file only has
-// a row in the Code tab. The other tabs keep the row it was opened from.
+// row is the id of the row that the sidebar shows chosen. The Walkthrough
+// tab has no rows for files, so it keeps the row a file was opened from.
 func (here place) row() string {
 	switch {
-	case here.tab == tabCode:
+	case here.tab != tabWalkthrough:
 		return here.page.String()
 	case here.item != outlineItem{}:
 		return here.item.String()
@@ -129,7 +127,7 @@ func (here place) row() string {
 // The pages of the other tabs belong to one review, so the tab opens on
 // its first page.
 func (here place) carried() place {
-	if here.tab == tabCode || here.page.kind == kindFeedback {
+	if here.tab == tabCode {
 		return here
 	}
 	return here.tab.home()
@@ -162,9 +160,9 @@ func (navigation *navigation) open(to place) {
 	navigation.replace(to)
 }
 
-// openTab opens the place last shown in the tab. It opens the first page
-// of the tab on screen, and of the comments, where the thread that was
-// beside a file can be closed.
+// openTab opens the place last shown in the tab. The tab on screen opens
+// its first page. So does the Comments tab, because the thread that was
+// beside a file can be closed since.
 func (navigation *navigation) openTab(tab tab, gone func(page) bool) {
 	last := navigation.last[tab]
 	if tab == navigation.tab || tab == tabComments || last.tab != tab || gone(last.page) {

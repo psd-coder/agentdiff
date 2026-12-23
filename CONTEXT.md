@@ -76,6 +76,14 @@ _Avoid_: schema, answer format
 A part of a walkthrough next to its steps, which the prompt asks for by name, as the checklist. Its items get threads, and the reviewer cannot go deeper into them.
 _Avoid_: part, extra block
 
+**Tab**:
+One of the three lists of the sidebar for the open scope: Walkthrough, Code or Comments. It only changes when the reviewer picks another tab or goes back to a page of another tab. A file opens in the tab the reviewer is in.
+_Avoid_: mode, view
+
+**Outline**:
+The rows of the Walkthrough tab: the steps and section items of the overview, with the code and the deeper walkthroughs of the chosen one.
+_Avoid_: table of contents, tree
+
 **User setup**:
 What the user gave their own agent CLI: instructions such as `CLAUDE.md`, skills, hooks, plugins and MCP servers. A run leaves it out unless the settings let it in.
 _Avoid_: user config, customizations

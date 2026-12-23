@@ -209,14 +209,15 @@ func TestOutlineCountsThreadsOfAPart(t *testing.T) {
 func TestOutlineWithoutAnOverview(t *testing.T) {
 	app, tt := outlined(t)
 	clickRow(t, tt, "1. Keys")
-	if tt.HasText("Explain") {
+	const hint = "The steps show here once an agent has explained the changes."
+	if tt.HasText(hint) {
 		t.Error("offers to explain changes that have an overview")
 	}
 	app.setScope(gitx.Scope{Kind: gitx.ScopeCommit, Commit: "HEAD"})
 	tt.Frame()
 	snapshot(t, tt, "outline-empty")
 	wantRows(t, app, "no overview")
-	if !tt.HasText("Explain") || app.nav.Get().row() != "overview" {
+	if !tt.HasText(hint) || app.nav.Get().row() != "overview" {
 		t.Errorf("chosen row %q, texts %q", app.nav.Get().row(), tt.Texts())
 	}
 }

@@ -27,9 +27,8 @@ func TestScopeKeepsPage(t *testing.T) {
 		{"file the commit lacks", tabCode, page{kindFile, "api/handler.go"}, all},
 		{"group in both", tabCode, page{kindGroup, "cache"}, page{kindGroup, "cache"}},
 		{"group the commit lacks", tabCode, page{kindGroup, "api"}, all},
-		{"comments", tabComments, page{kind: kindThreads}, page{kind: kindThreads}},
 		{"feedback", tabComments, page{kind: kindFeedback}, page{kind: kindFeedback}},
-		{"file of a comment", tabComments, page{kindFile, "cache/cache.go"}, page{kind: kindThreads}},
+		{"file of a comment", tabComments, page{kindFile, "cache/cache.go"}, page{kind: kindFeedback}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			app := newTestApp(t)

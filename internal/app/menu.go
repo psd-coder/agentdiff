@@ -70,7 +70,6 @@ func (app *app) menuBar(keys func(id string) string) *mygo.Menu {
 			mygo.Separator(),
 			item("go-overview"),
 			item("go-all"),
-			item("go-threads"),
 			item("go-feedback"),
 			mygo.Separator(),
 			item("next-file"),

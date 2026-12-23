@@ -11,7 +11,6 @@ func TestPageStringRoundTrip(t *testing.T) {
 		text string
 	}{
 		{overview, "overview"},
-		{page{kind: kindThreads}, "threads"},
 		{page{kind: kindFeedback}, "feedback"},
 		{page{kind: kindAll}, "all"},
 		{page{kindWalk, "w3"}, "walk:w3"},
@@ -263,9 +262,9 @@ func TestTabOpensItsLastPage(t *testing.T) {
 }
 
 func TestCommentsTabOpensOnItsFirstPage(t *testing.T) {
-	navigation := visit(page{kind: kindThreads}, pageA, overview)
+	navigation := visit(page{kind: kindFeedback}, pageA, overview)
 	navigation.openTab(tabComments, noneGone)
-	if navigation.page != (page{kind: kindThreads}) {
+	if navigation.page != (page{kind: kindFeedback}) {
 		t.Errorf("the comments tab opened %+v", navigation.page)
 	}
 }

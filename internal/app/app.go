@@ -149,7 +149,10 @@ type app struct {
 	// once it shows: a picker button ("project" or "branch") or a list of
 	// the sidebars ("uncommitted", "commits" or "files"). pageFocus is set
 	// until the page takes the focus.
-	pageFocus     *ui.Signal[bool]
+	pageFocus *ui.Signal[bool]
+	// replyFocus is false while the keyboard moves through a sidebar, so
+	// that the panel of a row leaves the focus in the list.
+	replyFocus    bool
 	focus         *ui.Signal[string]
 	shortcutsOpen *ui.Signal[bool]
 
@@ -1100,7 +1103,13 @@ func (app *app) scopeLabel() string {
 
 func (app *app) openThread(id string) {
 	app.closeEmptyThread(id)
-	app.panel.Set(panelThread(id))
+	app.openPanel(panelThread(id))
+}
+
+// openPanel shows a side panel, whose text box takes the keyboard focus.
+func (app *app) openPanel(panel sidePanel) {
+	app.replyFocus = true
+	app.panel.Set(panel)
 }
 
 // closeEmptyThread drops a thread the user opened and left without

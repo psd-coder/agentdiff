@@ -19,13 +19,13 @@ type askTarget struct {
 
 func (app *app) openQuestion(id string) {
 	app.closeEmptyThread("")
-	app.panel.Set(panelQuestion(id))
+	app.openPanel(panelQuestion(id))
 }
 
 // askAbout opens the side panel for a new question about a step.
 func (app *app) askAbout(parent, stepID string) {
 	app.closeEmptyThread("")
-	app.panel.Set(panelAsk{parent, stepID})
+	app.openPanel(panelAsk{parent, stepID})
 }
 
 // closeQuestion closes the side panel while it shows a question or asks
@@ -252,40 +252,5 @@ func (app *app) questionComposer(id string, target askTarget) {
 		}
 		ui.PrimaryButton("Ask").Disabled(func() bool { return strings.TrimSpace(draft.Get()) == "" || busy() }).
 			Tooltip("Ask (" + app.platform.keyLabel("CmdOrCtrl+Enter") + ")").OnClick(submit)
-	})
-}
-
-// questionItem is a question in the list of all questions.
-type questionItem struct {
-	id, about, question, meta string
-}
-
-func (app *app) questionItems() []questionItem {
-	var items []questionItem
-	for _, w := range app.rev.Get().Walks {
-		if w.Question == "" {
-			continue
-		}
-		meta := stamp(w.Generated)
-		if len(w.More) > 0 {
-			meta += fmt.Sprintf(", %d follow-ups", len(w.More))
-		}
-		items = append(items, questionItem{w.ID, "About: " + app.targetLabel(w.Parent, w.StepID), w.Question, meta})
-	}
-	return items
-}
-
-// questionsList lists every question of the review, for the Comments
-// page.
-func (app *app) questionsList() {
-	ui.For(app.questionItems, func(item questionItem) string { return item.id }, func(item questionItem) {
-		linkCard().OnClick(func() { app.openQuestion(item.id) }).Children(func() {
-			ui.Text(item.about).Style(style.FontSize(fontSmall), style.TextColor(style.Palette.Accent), style.SingleLine(true))
-			ui.Text(item.question).Style(style.MaxLines(2))
-			smallCaption(item.meta)
-		})
-	})
-	ui.Show(func() bool { return len(app.questionItems()) == 0 }, func() {
-		ui.Text("No questions yet. Use Ask about this step, or the question box under a walkthrough.").Style(style.TextColor(style.Palette.TextMuted))
 	})
 }

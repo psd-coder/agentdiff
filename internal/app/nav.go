@@ -64,7 +64,7 @@ func (app *app) pageGone(page page) bool {
 	case kindGroup:
 		_, found := app.groupIndex(page.key)
 		return !found
-	case kindThreads, kindFeedback, kindAll:
+	case kindFeedback, kindAll:
 	}
 	return false
 }
@@ -85,7 +85,7 @@ func (app *app) openPage(page page) {
 }
 
 // pageScroll is the scroll of a page, which keeps its place. It takes the
-// keyboard focus that Focus Page and Cmd+1 to Cmd+4 move to the page, so
+// keyboard focus that Focus Page and Cmd+1 to Cmd+3 move to the page, so
 // that the arrows and Page Up and Page Down scroll it.
 func (app *app) pageScroll(page page) ui.Element {
 	scroll := ui.ScrollView().TrackScroll(app.scrollOf(page.String())).Focusable().FocusRing(false)
@@ -121,8 +121,6 @@ func (app *app) pageLabel(page page) string {
 			return fmt.Sprintf("Overview v%d", ov.Version)
 		}
 		return "Overview"
-	case kindThreads:
-		return "Comments"
 	case kindFeedback:
 		return "Feedback"
 	case kindAll:

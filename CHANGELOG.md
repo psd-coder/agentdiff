@@ -6,11 +6,15 @@
 
 - The ¶ button next to Split and Unified ignores whitespace in every diff. When a change moves a block of code to the right, the diff marks only the lines whose code changed.
 - Escape goes back a page when there is no panel or dialog to close.
+- The sidebar lists the steps and sections of the overview. A click scrolls the overview to that part. The part you choose also lists its code and its deeper walkthroughs, and the list stays beside the diff when you open the code.
 
 ### Changed
 
 - The macOS app needs macOS 13 or later.
-- Another commit or scope opens on the page you are looking at, as All files diff or Feedback. Before, it always opened on Overview. A file or a group that the new scope does not have becomes All files diff.
+- The sidebar has three tabs under the name of the scope: Walkthrough, Code and Comments. Each one lists only its own pages, so the files no longer take the room while you read the overview.
+- The tab stays when you open another commit or scope. Before, another scope always opened on Overview. In the Code tab, a file or a group that the new scope does not have becomes All files diff.
+- Questions & comments and Feedback are one tab, Comments. It lists the comments and questions, and the feedback for the agent opens beside them.
+- Cmd+1 to Cmd+3 open the tabs, and Cmd+4 is free. A shortcut you gave to Questions & Comments no longer works.
 
 ## 0.7.0 - 2026-12-08
 

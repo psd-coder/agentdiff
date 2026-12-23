@@ -242,7 +242,7 @@ func (app *app) overviewPage(key string) {
 				ui.Column().Style(style.Gap(space(1.5))).Children(func() {
 					// The questions about the whole change set from before
 					// the walkthrough answered them.
-					app.threadRows(func(th *review.Thread) bool { return th.Anchor.Kind == review.AnchorGeneral && len(th.Messages) > 0 })
+					app.generalThreads()
 				})
 			})
 			app.earlierList()

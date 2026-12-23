@@ -26,7 +26,7 @@ func TestViewsFollowTheirSignals(t *testing.T) {
 	thread := app.rev.Get().AddThread(review.Anchor{Kind: review.AnchorFile, File: "cache/cache.go"})
 	app.comment(thread, "Why?")
 	tt := ui.NewTester(app.view, 1300, 800)
-	for _, to := range []page{overview, {kind: kindAll}, {kindFile, "cache/cache.go"}, {kindGroup, "Cache"}, {kindWalk, deeper.ID}, {kindWalk, question.ID}, {kind: kindThreads}, {kind: kindFeedback}} {
+	for _, to := range []page{overview, {kind: kindAll}, {kindFile, "cache/cache.go"}, {kindGroup, "Cache"}, {kindWalk, deeper.ID}, {kindWalk, question.ID}, {kind: kindFeedback}} {
 		app.goTo(to)
 		tt.Frame()
 	}

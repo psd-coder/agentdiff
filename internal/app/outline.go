@@ -165,6 +165,9 @@ func (app *app) openRow(id string) {
 		case outlineHeading, outlineWalk:
 		}
 	}
+	if app.openComment(id) {
+		return
+	}
 	to := parsePage(id)
 	if to == overview && app.page() == overview {
 		app.scrollOf(overview.String()).ScrollTo(0, 0)
