@@ -10,6 +10,7 @@
 ### Changed
 
 - The macOS app needs macOS 13 or later.
+- Another commit or scope opens on the page you are looking at, as All files diff or Feedback. Before, it always opened on Overview. A file or a group that the new scope does not have becomes All files diff.
 
 ## 0.7.0 - 2026-12-08
 

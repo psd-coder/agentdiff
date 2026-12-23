@@ -53,6 +53,27 @@ func (app *app) pageGone(page page) bool {
 	return false
 }
 
+// carriedPage is the page another scope opens on. It is the page on
+// screen, or the Overview for a page that belongs to one review: a walk,
+// an earlier review or a version of the overview.
+func (app *app) carriedPage() page {
+	switch current := app.page(); current.kind {
+	case kindThreads, kindFeedback, kindAll, kindFile, kindGroup:
+		return current
+	case kindOverview, kindWalk, kindArchived:
+	}
+	return overview
+}
+
+// landOn shows the carried page once the changes of the scope are read.
+// All files diff stands in for a file or a group the scope does not have.
+func (app *app) landOn(carried page) {
+	if (carried.kind == kindFile || carried.kind == kindGroup) && app.pageGone(carried) {
+		carried = page{kind: kindAll}
+	}
+	app.replacePage(carried)
+}
+
 // leaveGone forgets the gone pages in Back and Forward, and replaces a
 // gone page on screen with the Overview.
 func (app *app) leaveGone() {
