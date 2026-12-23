@@ -16,7 +16,7 @@ type shortcut struct{ keys, does string }
 func (app *app) otherKeys() []shortcut {
 	sys := app.platform
 	return []shortcut{
-		{"Escape", "Closes the side panel on top, a dialog or a list"},
+		{"Escape", "Closes the side panel on top, a dialog or a list, or goes back a page"},
 		{"Tab", "Moves the focus to the next part of the window"},
 		{"↑ ↓, Home, End", "Chooses an item of the sidebar that has the focus"},
 		{"← →", "Hides and shows the files of the group chosen in the sidebar"},
