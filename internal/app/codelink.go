@@ -1,13 +1,10 @@
 package app
 
 import (
-	"net/url"
 	"regexp"
-	"slices"
 	"strconv"
 	"strings"
 
-	"github.com/egoist/mygo/ui"
 	"github.com/psd-coder/agentdiff/internal/gitx"
 	"github.com/psd-coder/agentdiff/internal/review"
 )
@@ -57,20 +54,15 @@ func (app *app) changedFile(path string) (string, bool) {
 	return found, found != ""
 }
 
-// followLink opens a link of an agent's text: a file of the changes in its
-// diff, and an address of the web in the browser.
-func (app *app) followLink(dest string) {
+// followLink opens the diff of the changed file that a link of an agent's
+// text names. It reports false for any other link, which MyGo then opens.
+func (app *app) followLink(dest string) bool {
 	ref, ok := app.codeLink(dest)
 	switch {
 	case ok && ref.Start > 0 && app.loaded.Get().diffs[ref.File].state() != nil:
 		app.openRef(ref)
 	case ok:
 		app.goTo(page{kindFile, ref.File})
-	default:
-		address, err := url.Parse(dest)
-		if err == nil && slices.Contains([]string{"http", "https", "mailto"}, address.Scheme) {
-			ui.Current().OpenURL(dest)
-		}
-		return
 	}
+	return ok
 }

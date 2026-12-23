@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+
+- The macOS app needs macOS 13 or later.
+
 ## 0.7.0 - 2026-12-08
 
 ### Added

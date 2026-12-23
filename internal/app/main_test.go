@@ -2296,6 +2296,21 @@ func TestSelectLineRange(t *testing.T) {
 		t.Fatal(err)
 	}
 	check("the header button")
+
+	// A second click on the number of the only line selected clears it.
+	app.panel.Set(nil)
+	tt.Frame()
+	number := ui.Point{X: 822, Y: 103}
+	tt.ClickAt(number)
+	tt.Frame()
+	if !tt.HasText("Comment on line 1") {
+		t.Errorf("no line selected: %q", tt.Texts())
+	}
+	tt.ClickAt(number)
+	tt.Frame()
+	if tt.HasText("Comment on line 1") {
+		t.Error("the header still offers a comment on the line cleared")
+	}
 }
 
 // TestViewedFiles marks a whole group viewed, then hides the viewed

@@ -87,11 +87,28 @@ func TestCodeLinkPastTheEnd(t *testing.T) {
 		app.openRepo(app.repo.Get().Root)
 		tt := ui.NewTester(app.view, 1300, 800)
 		tt.Frame()
-		app.followLink(link)
+		if !app.followLink(link) {
+			t.Errorf("%s is left for MyGo to open", link)
+		}
 		tt.Frame()
 		tt.Frame()
 		if app.page().kind != kindFile {
 			t.Errorf("%s opened %q", link, app.page().String())
 		}
+	}
+}
+
+// TestOtherLinksAreLeftToMyGo follows links that name no changed file. The
+// page stays, and the Markdown view opens the address.
+func TestOtherLinksAreLeftToMyGo(t *testing.T) {
+	app := newTestApp(t)
+	before := app.page()
+	for _, link := range []string{"https://example.com", "mailto:a@example.com", "other.go:1"} {
+		if app.followLink(link) {
+			t.Errorf("%s is handled by the app", link)
+		}
+	}
+	if app.page() != before {
+		t.Errorf("the page changed to %q", app.page().String())
 	}
 }
