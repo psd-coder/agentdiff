@@ -202,7 +202,18 @@ func (app *app) commitName(sha string) string {
 func (app *app) overviewPage(key string) {
 	here := page{kindOverview, key}
 	version := func() *review.Overview { return app.versionOn(here) }
-	app.pageScroll(here).Style(style.Grow(1), style.MinHeight(0), style.Width(style.Fill)).Children(func() {
+	scroll := app.pageScroll(here)
+	parts := &partCards{app: app, scroll: scroll, state: app.scrollOf(here.String())}
+	// Watch also calls its function here, before the page has cards. The
+	// page keeps the part it was left with until the reader scrolls.
+	built := false
+	ui.Watch(parts.state.Y, func(_, _ float32) {
+		if built {
+			parts.follow()
+		}
+	})
+	built = true
+	scroll.Style(style.Grow(1), style.MinHeight(0), style.Width(style.Fill)).Children(func() {
 		pageColumn().Style(style.Gap(space(4))).Children(func() {
 			ui.Row().Style(style.Gap(space(3)), style.Align(style.Center)).Children(func() {
 				pageTitle("Overview")
@@ -225,7 +236,7 @@ func (app *app) overviewPage(key string) {
 			app.aheadBanner()
 			app.staleBanner(version)
 			app.promptBanner()
-			ui.DynamicOn(func() overviewBody { return app.overviewBody(version()) }, app.showOverview)
+			ui.DynamicOn(func() overviewBody { return app.overviewBody(version()) }, func(body overviewBody) { app.showOverview(body, parts) })
 			ui.DynamicOn(func() string { return app.overviewFailure(version()) }, func(err string) {
 				if err != "" {
 					failureBox(err)
@@ -306,7 +317,8 @@ func (app *app) overviewBody(ov *review.Overview) overviewBody {
 	return overviewBody{kind: overviewMarkdown, by: overviewBy(ov), markdown: ov.Markdown}
 }
 
-func (app *app) showOverview(body overviewBody) {
+func (app *app) showOverview(body overviewBody, parts *partCards) {
+	parts.cards = nil
 	switch body.kind {
 	case overviewReading:
 		activityLine("Reading changes…")
@@ -318,7 +330,7 @@ func (app *app) showOverview(body overviewBody) {
 		app.overviewIntro(body.name)
 	case overviewWalk:
 		caption(body.by)
-		app.walkthrough(body.id, body.walk)
+		app.walkthrough(body.id, body.walk, parts)
 	case overviewMarkdown:
 		caption(body.by)
 		app.overviewSections(body.markdown)

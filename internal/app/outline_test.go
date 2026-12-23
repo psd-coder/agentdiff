@@ -2,6 +2,7 @@ package app
 
 import (
 	"fmt"
+	"math"
 	"slices"
 	"strings"
 	"testing"
@@ -14,8 +15,9 @@ import (
 )
 
 // outlined opens an app whose overview has two steps, a deeper walkthrough
-// into the first one, and a section. Its texts are longer than the window.
-func outlined(t *testing.T) (*app, *ui.Tester) {
+// into the first one, and a section, then the sections in more. Its texts
+// are longer than the window.
+func outlined(t *testing.T, more ...review.Section) (*app, *ui.Tester) {
 	t.Helper()
 	app := newTestApp(t)
 	long := strings.Repeat("One more line.\n\n", 18)
@@ -28,7 +30,7 @@ func outlined(t *testing.T) (*app, *ui.Tester) {
 			{ID: "s1", Title: "Keys", Text: long, Refs: []review.Ref{cache, unchanged}},
 			{ID: "s2", Title: "Handler", Text: "About the handler.\n\n" + long, Refs: []review.Ref{handler}},
 		},
-		Sections: []review.Section{{Title: "Data changes", Items: []review.Step{{Title: "Old keys", Text: long, Refs: []review.Ref{cache}}}}},
+		Sections: append([]review.Section{{Title: "Data changes", Items: []review.Step{{Title: "Old keys", Text: long, Refs: []review.Ref{cache}}}}}, more...),
 	}}
 	app.rev.Get().AddWalk("ov", "s1", "").Content = &review.Walkthrough{Steps: []review.Step{{ID: "d1", Title: "Inside Get", Refs: []review.Ref{cache}}}}
 	app.saveReview()
@@ -61,17 +63,66 @@ func clickRow(t *testing.T, tt *ui.Tester, title string) {
 	tt.Frame()
 }
 
-// TestOutlineShowsWhatTheChosenPartHas chooses a step: only that step lists
-// its code in the changes and its deeper walkthrough.
-func TestOutlineShowsWhatTheChosenPartHas(t *testing.T) {
+func scrollPage(app *app, tt *ui.Tester, to float32) {
+	app.scrollOf("overview").ScrollTo(0, to)
+	tt.Frame()
+	tt.Frame()
+}
+
+// TestScrollChoosesThePartBeingRead scrolls the overview down to its end
+// and back. A step is chosen once its card is at the top of the page.
+func TestScrollChoosesThePartBeingRead(t *testing.T) {
 	app, tt := outlined(t)
+	handler, _ := tt.Find("About the handler.")
+	atHandler := handler.Y - titleBarHeight
 	wantRows(t, app, "at first", "Steps", "1. Keys", "2. Handler", "Data changes", "Old keys")
-	clickRow(t, tt, "1. Keys")
-	wantRows(t, app, "step 1", "Steps", "1. Keys", "-cache.go:5-7", "-Deeper walkthrough", "2. Handler", "Data changes", "Old keys")
+	for _, stop := range []struct {
+		at   float32
+		want string
+	}{{atHandler - 300, "item:0.1"}, {atHandler, "item:0.2"}, {math.MaxFloat32, "item:1.1"}, {atHandler, "item:0.2"}, {0, "overview"}} {
+		scrollPage(app, tt, stop.at)
+		if got := app.chosenRow(); got != stop.want {
+			t.Errorf("scrolled to %v: chosen row %q, want %q", stop.at, got, stop.want)
+		}
+	}
+	scrollPage(app, tt, atHandler)
+	wantRows(t, app, "at step 2", "Steps", "1. Keys", "2. Handler", "Data changes", "Old keys")
 	snapshot(t, tt, "outline-step")
-	clickRow(t, tt, "Old keys")
-	wantRows(t, app, "the item", "Steps", "1. Keys", "2. Handler", "Data changes", "Old keys", "-cache.go:5-7")
 	wantSignalsFollowed(t, tt)
+	tt.Resize(1300, 6000)
+	tt.Frame()
+	tt.Frame()
+	if got := app.chosenRow(); got != "overview" {
+		t.Errorf("chosen row %q in a window that shows the whole page", got)
+	}
+}
+
+// TestClickedPartStaysChosenAtTheEnd clicks the first of many short items
+// at the end of the page, which cannot scroll to the top. It stays chosen
+// until the reader scrolls. The sidebar scrolls to the last item with the
+// page.
+func TestClickedPartStaysChosenAtTheEnd(t *testing.T) {
+	var items []review.Step
+	for i := range 15 {
+		items = append(items, review.Step{Title: fmt.Sprintf("Item no. %d", i+1)})
+	}
+	app, tt := outlined(t, review.Section{Title: "Last", Items: items})
+	app.openRow("item:2.14")
+	tt.Frame()
+	tt.Frame()
+	state := app.scrollOf("overview")
+	if state.Y() != state.MaxY() || app.chosenRow() != "item:2.14" {
+		t.Fatalf("at %v of %v, chosen row %q", state.Y(), state.MaxY(), app.chosenRow())
+	}
+	scrollPage(app, tt, 0)
+	scrollPage(app, tt, math.MaxFloat32)
+	if app.chosenRow() != "item:2.15" {
+		t.Errorf("chosen row %q at the end, want the last item", app.chosenRow())
+	}
+	tt.Frame()
+	if row, ok := tt.AccessNamed("Item no. 15"); !ok || row.Offscreen {
+		t.Errorf("the row of the last item is not in view: %+v", row)
+	}
 }
 
 // TestOutlinePartScrollsToItsCard chooses parts from the overview, from the
@@ -88,17 +139,16 @@ func TestOutlinePartScrollsToItsCard(t *testing.T) {
 			t.Errorf("%s: the text of the step is at %v, want it at the top of the page", when, text.Y)
 		}
 	}
-	keys := "item:0.1.0"
-	app.openRow("item:0.2.0")
+	app.openRow("item:0.2")
 	tt.Frame()
 	tt.Frame()
 	atTop("from the overview")
-	app.openRow(keys)
+	app.openRow("item:0.1")
 	tt.Frame()
 	tt.Frame()
-	app.openRow("item:0.1.1")
+	app.goTo(page{kindFile, "cache/cache.go"})
 	tt.Frame()
-	app.openRow("item:0.2.0")
+	app.openRow("item:0.2")
 	tt.Frame()
 	tt.Frame()
 	atTop("from a diff")
@@ -108,43 +158,39 @@ func TestOutlinePartScrollsToItsCard(t *testing.T) {
 	atTop("again")
 }
 
-// TestCodeOfAPartKeepsTheOutline opens the code of the parts from the
-// sidebar and from the page: the diff opens beside the outline.
-func TestCodeOfAPartKeepsTheOutline(t *testing.T) {
+// TestCodeOfAPartKeepsItsStep opens a snippet of a step that is not the
+// one chosen: the diff opens beside the outline, with that step chosen.
+func TestCodeOfAPartKeepsItsStep(t *testing.T) {
 	app, tt := outlined(t)
-	clickRow(t, tt, "1. Keys")
-	clickRow(t, tt, "cache.go:5-7")
-	if app.page() != (page{kindFile, "cache/cache.go"}) || app.nav.Get().tab != tabWalkthrough {
-		t.Fatalf("page %q, tab %d", app.page().String(), app.nav.Get().tab)
-	}
-	if lines, ok := app.selectedLines("cache/cache.go"); !ok || lines.Start != 4 || lines.End != 6 {
-		t.Errorf("selected lines %+v, %v", lines, ok)
-	}
-	snapshot(t, tt, "outline-code")
-	wantRows(t, app, "beside the diff", "Steps", "1. Keys", "-cache.go:5-7", "-Deeper walkthrough", "2. Handler", "Data changes", "Old keys")
-
 	clickRow(t, tt, "2. Handler")
 	app.choosePart(outlineItem{})
 	clickRow(t, tt, "api/handler.go:3-5 (+)")
-	if got := app.nav.Get().row(); got != "item:0.2.1" {
-		t.Errorf("a snippet of step 2 leaves %q chosen", got)
+	if app.page() != (page{kindFile, "api/handler.go"}) || app.nav.Get().row() != "item:0.2" {
+		t.Errorf("page %q, chosen row %q", app.page().String(), app.nav.Get().row())
 	}
+	snapshot(t, tt, "outline-code")
 	app.goBack()
-	if app.page() != overview {
-		t.Errorf("Back opened %q", app.page().String())
+	clickRow(t, tt, "2. Handler")
+	app.goTo(page{kindFile, "cache/cache.go"})
+	tt.Frame()
+	app.goBack()
+	tt.Frame()
+	tt.Frame()
+	if app.page() != overview || app.nav.Get().row() != "item:0.2" {
+		t.Errorf("Back opened %q, chosen row %q", app.page().String(), app.nav.Get().row())
 	}
 }
 
-// TestDownReadsThroughTheOutline walks down the rows with the keyboard.
-func TestDownReadsThroughTheOutline(t *testing.T) {
+// TestDownGoesThroughTheParts walks down the rows with the keyboard.
+func TestDownGoesThroughTheParts(t *testing.T) {
 	app, tt := outlined(t)
 	clickRow(t, tt, "1. Keys")
-	deeper := app.rev.Get().Walks[0].ID
-	for i, want := range []page{{kindFile, "cache/cache.go"}, {kindWalk, deeper}, overview, {kindFile, "api/handler.go"}} {
+	for i, want := range []string{"item:0.2", "item:1.1"} {
 		tt.Key(0, ui.KeyDown)
 		tt.Frame()
-		if app.page() != want {
-			t.Fatalf("Down %d opened %q, want %q", i+1, app.page().String(), want.String())
+		tt.Frame()
+		if app.chosenRow() != want {
+			t.Fatalf("Down %d chose %q, want %q", i+1, app.chosenRow(), want)
 		}
 	}
 }
@@ -156,7 +202,7 @@ func TestDeeperWalkKeepsItsStepOpen(t *testing.T) {
 	deeper := page{kindWalk, app.rev.Get().Walks[0].ID}
 	app.goTo(deeper)
 	tt.Frame()
-	open := []string{"Steps", "1. Keys", "-cache.go:5-7", "-Deeper walkthrough", "2. Handler", "Data changes", "Old keys"}
+	open := []string{"Steps", "1. Keys", "-Deeper walkthrough", "2. Handler", "Data changes", "Old keys"}
 	wantRows(t, app, "the walkthrough", open...)
 	clickRow(t, tt, "cache/cache.go:5-7 (+)")
 	if app.page().kind != kindFile {
@@ -180,8 +226,8 @@ func TestOutlineOfAnEarlierVersion(t *testing.T) {
 	app.goTo(page{kindOverview, "ov"})
 	tt.Frame()
 	clickRow(t, tt, "2. Handler")
-	clickRow(t, tt, "handler.go:3-5")
-	wantRows(t, app, "the code of the earlier version", "Steps", "1. Keys", "2. Handler", "-handler.go:3-5", "Data changes", "Old keys")
+	clickRow(t, tt, "api/handler.go:3-5 (+)")
+	wantRows(t, app, "the code of the earlier version", "Steps", "1. Keys", "2. Handler", "Data changes", "Old keys")
 	clickRow(t, tt, "1. Keys")
 	if app.page() != (page{kindOverview, "ov"}) {
 		t.Errorf("the step opened %q", app.page().String())

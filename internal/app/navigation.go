@@ -90,7 +90,8 @@ type place struct {
 	// from is the page itself, or the page of the tab that a file was
 	// opened from.
 	from page
-	// item is the part of the overview chosen in the sidebar, if any.
+	// item is the part of the overview the reader is in, if any: the one
+	// chosen in the sidebar, or the one the page is scrolled to.
 	item outlineItem
 }
 
@@ -106,7 +107,7 @@ func (here place) follow(to page) place {
 	if tab, ok := to.tab(); ok {
 		return place{page: to, tab: tab, from: to}
 	}
-	here.page, here.item = to, here.item.whole()
+	here.page = to
 	return here
 }
 

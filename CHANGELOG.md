@@ -6,7 +6,7 @@
 
 - The ¶ button next to Split and Unified ignores whitespace in every diff. When a change moves a block of code to the right, the diff marks only the lines whose code changed.
 - Escape goes back a page when there is no panel or dialog to close.
-- The sidebar lists the steps and sections of the overview. A click scrolls the overview to that part. The part you choose also lists its code and its deeper walkthroughs, and the list stays beside the diff when you open the code.
+- The sidebar lists the steps and sections of the overview. A click scrolls the overview to that part, and the list marks the part you scroll to. The list stays beside the diff when you open a snippet.
 
 ### Changed
 
