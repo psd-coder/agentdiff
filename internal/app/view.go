@@ -6,7 +6,6 @@ import (
 	"path"
 	"path/filepath"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/egoist/mygo"
@@ -445,27 +444,21 @@ func (app *app) scopeHeader() {
 	})
 }
 
-// navSidebar is a sidebar whose items open pages. items makes its items
-// with end, which makes what follows the label of the item of a page.
-func (app *app) navSidebar(items func(end func(item page, fn func()))) ui.Element {
-	chosen := bound(func() string {
-		// A file is a row of the Code tab only. The other tabs keep the row
-		// it was opened from.
-		here := app.nav.Get()
-		if here.tab == tabCode {
-			return here.page.String()
-		}
-		return here.from.String()
-	})
+// rowMarks makes what follows the label of the row id of a sidebar.
+type rowMarks func(id string, fn func())
+
+// navSidebar is a sidebar whose rows open pages. rows makes them.
+func (app *app) navSidebar(rows func(end rowMarks)) ui.Element {
+	chosen := bound(func() string { return app.nav.Get().row() })
 	focused := ui.NewSignal(false)
-	end := func(item page, fn func()) {
-		rowEnd(func() bool { return focused.Get() && chosen.Get() == item.String() }, fn)
+	end := func(id string, fn func()) {
+		rowEnd(func() bool { return focused.Get() && chosen.Get() == id }, fn)
 	}
-	bar := ui.Sidebar(chosen, func() { items(end) })
+	bar := ui.Sidebar(chosen, func() { rows(end) })
 	// The sidebar hears OnFocus itself, for the color of the chosen row.
 	ui.Watch(bar.Focused, func(in, _ bool) { focused.Set(in) })
 	return bar.Style(sidebarBackground()).
-		OnChange(func() { app.goTo(parsePage(chosen.Peek())) })
+		OnChange(func() { app.openRow(chosen.Peek()) })
 }
 
 // tabs are the tabs of the sidebar, under the changes they are about.
@@ -495,33 +488,15 @@ func (app *app) tabs() {
 	})
 }
 
-func (app *app) walkNav() {
-	app.navSidebar(func(end func(page, func())) {
-		ui.SidebarItem(overview.String(), overviewIcon, "Overview").Children(func() {
-			end(overview, func() { app.targetMark(review.TargetOverview) })
-		}).ContextMenu(func(m *ui.Menu) {
-			app.cmdMenu(m, "", "explain", "stop-overview", "regenerate-overview", "overview-log", "", "start-over")
-		})
-		ui.For(app.walkItems, func(item walkItem) string { return item.id }, func(item walkItem) {
-			to := page{kindWalk, item.id}
-			ui.SidebarItem(to.String(), nil, strings.Repeat("    ", item.depth)+excerpt(item.title, 36)).Tooltip(item.title).Children(func() {
-				end(to, func() { app.targetMark(item.id) })
-			}).ContextMenu(func(m *ui.Menu) {
-				app.cmdMenu(m, item.id, "stop-walk", "regenerate-walk", "walk-log", "", "delete-walk")
-			})
-		})
-	}).Style(style.Grow(1), style.Shrink(1), style.MinHeight(0)).Label("Walkthrough")
-}
-
 func (app *app) commentNav() {
-	app.navSidebar(func(end func(page, func())) {
+	app.navSidebar(func(end rowMarks) {
 		threads := page{kind: kindThreads}
 		ui.SidebarItem(threads.String(), messageIcon, "Questions & comments").Children(func() {
-			end(threads, func() { countBadge(func() int { return len(app.rev.Get().Threads) }) })
+			end(threads.String(), func() { countBadge(func() int { return len(app.rev.Get().Threads) }) })
 		})
 		feedback := page{kind: kindFeedback}
 		ui.SidebarItem(feedback.String(), sendIcon, "Feedback").Children(func() {
-			end(feedback, func() { countBadge(app.feedbackCount) })
+			end(feedback.String(), func() { countBadge(app.feedbackCount) })
 		})
 	}).Style(style.Grow(1), style.Shrink(1), style.MinHeight(0)).Label("Comments")
 }
@@ -539,37 +514,6 @@ func (app *app) openComments() int {
 
 func (app *app) feedbackCount() int {
 	return len(review.ExportedThreads(app.rev.Get(), review.ExportOptions{}))
-}
-
-// walkItem is a walk in the sidebar, indented under the one it goes
-// deeper into.
-type walkItem struct {
-	id, title string
-	depth     int
-}
-
-// walkItems are the walks of the overview version on screen, in the order
-// the sidebar lists them.
-func (app *app) walkItems() []walkItem {
-	var items []walkItem
-	var under func(parent string, depth int)
-	under = func(parent string, depth int) {
-		for _, w := range app.rev.Get().Walks {
-			if w.Parent != parent || w.Question != "" {
-				continue
-			}
-			items = append(items, walkItem{w.ID, app.rev.Get().WalkTitle(w), depth})
-			if depth < 8 {
-				under(w.ID, depth+1)
-			}
-		}
-	}
-	top := ""
-	if ov := app.versionOn(app.nav.Get().from); ov != nil {
-		top = ov.ID
-	}
-	under(top, 1)
-	return items
 }
 
 // groupItem is a group of files in the sidebar. The flat list has one
@@ -649,7 +593,7 @@ func (app *app) fileNav() {
 			app.cmdCheckbox("hide-viewed", "show-viewed", "", "Hide viewed files").Style(style.FontSize(fontSmall))
 		})
 	})
-	app.navSidebar(func(end func(page, func())) {
+	app.navSidebar(func(end rowMarks) {
 		ui.SidebarItem(page{kind: kindAll}.String(), filesIcon, "All files diff")
 		ui.For(app.groupItems, func(g groupItem) string { return g.id }, func(g groupItem) {
 			files := func() {
@@ -690,7 +634,7 @@ func (app *app) foldKey(ev ui.KeyEvent) bool {
 
 // groupNavItem is the title of a group in the sidebar. Choosing it opens
 // the group page, and its chevron shows and hides the group's files.
-func (app *app) groupNavItem(group groupItem, end func(page, func())) {
+func (app *app) groupNavItem(group groupItem, end rowMarks) {
 	to := page{kindGroup, group.id}
 	open := func() bool { return !app.groupsFolded.Has(group.id) }
 	label := func() string {
@@ -702,7 +646,7 @@ func (app *app) groupNavItem(group groupItem, end func(page, func())) {
 	ui.SidebarItem(to.String(), nil, group.title).Tooltip(group.title).Style(style.FontSize(fontSmall), style.FontWeight(style.Bold)).Expanded(open).
 		ContextMenu(func(m *ui.Menu) { app.cmdMenu(m, group.id, "mark-group-viewed", "mark-group-not-viewed") }).
 		Children(func() {
-			end(to, func() {
+			end(to.String(), func() {
 				smallCaption(fmt.Sprint(group.files))
 				ghostButton().Style(style.Padding(space(0.5))).Label(label).Tooltip(label).
 					OnClick(func() { app.groupsFolded.Toggle(group.id) }).
@@ -727,7 +671,7 @@ func (app *app) fileMenu(menu *ui.Menu, file string) {
 // fileNavItem is a file in the sidebar, with the number of threads on it.
 // In the flat list, the file's folder shows on a second line under its
 // name.
-func (app *app) fileNavItem(file fileItem, end func(page, func())) ui.Element {
+func (app *app) fileNavItem(file fileItem, end rowMarks) ui.Element {
 	to := page{kindFile, file.path}
 	item := ui.SidebarItem(to.String(), nil, path.Base(file.path)).Tooltip(file.path).ContextMenu(func(m *ui.Menu) { app.fileMenu(m, file.path) })
 	if file.viewed {
@@ -751,7 +695,7 @@ func (app *app) fileNavItem(file fileItem, end func(page, func())) ui.Element {
 		item.Style(style.Columns(style.Tracks(style.Fr(1), style.FitContent())), style.Align(style.Center), style.GapY(space(0.25)))
 	}
 	return item.Children(func() {
-		end(to, marks)
+		end(to.String(), marks)
 		if file.folder {
 			// Opacity keeps the row's text color, so the folder stays
 			// readable on the accent of the chosen row.

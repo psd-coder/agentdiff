@@ -179,7 +179,9 @@ type perReview struct {
 	nav     *ui.Store[navigation]
 	scrolls map[string]*ui.ScrollState
 	reveal  *ui.Signal[*reveal]
-	panel   *ui.Signal[sidePanel]
+	// jump is the part of the overview to scroll to once it is on screen.
+	jump  *ui.Signal[outlineItem]
+	panel *ui.Signal[sidePanel]
 	// exportDone includes the resolved threads in the feedback, and
 	// savedPath is where the feedback was saved last.
 	exportDone *ui.Signal[bool]
@@ -196,6 +198,7 @@ func newPerReview() perReview {
 		nav:        ui.NewStore(navigation{}),
 		scrolls:    map[string]*ui.ScrollState{},
 		reveal:     ui.NewSignal[*reveal](nil),
+		jump:       ui.NewSignal(outlineItem{}),
 		panel:      ui.NewSignal[sidePanel](nil),
 		exportDone: ui.NewSignal(false),
 		savedPath:  ui.NewSignal(""),
@@ -210,6 +213,7 @@ func (state *perReview) reset() {
 	state.nav.Set(navigation{})
 	state.scrolls = map[string]*ui.ScrollState{}
 	state.reveal.Set(nil)
+	state.jump.Set(outlineItem{})
 	state.panel.Set(nil)
 	state.exportDone.Set(false)
 	state.savedPath.Set("")

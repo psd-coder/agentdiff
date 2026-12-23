@@ -78,7 +78,7 @@ func (app *app) savedWalkthrough(rev *review.Review, parent string, nested bool,
 				app.markdown(s.Text)
 			}
 			for _, r := range s.Refs {
-				app.snippetView(r, savedSnippet(r), nil)
+				app.snippetView(r, savedSnippet(r), nil, nil)
 			}
 			if !nested {
 				return
@@ -101,7 +101,7 @@ func (app *app) savedWalkthrough(rev *review.Review, parent string, nested bool,
 					app.markdown(it.Text)
 				}
 				for _, r := range it.Refs {
-					app.snippetView(r, savedSnippet(r), nil)
+					app.snippetView(r, savedSnippet(r), nil, nil)
 				}
 			})
 		}

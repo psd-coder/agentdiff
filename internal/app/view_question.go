@@ -222,7 +222,7 @@ func (app *app) compactStep(title string, step review.Step) {
 			app.markdown(step.Text)
 		}
 		for _, r := range step.Refs {
-			app.refView(r, nil)
+			app.refView(r, nil, func() { app.openRef(r) })
 		}
 	})
 }
