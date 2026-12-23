@@ -380,6 +380,7 @@ func (app *app) openRepo(path string) {
 	app.cmpr.Set(comparison{})
 	app.commits.Update((*commitList).reset)
 	app.loader.reset()
+	app.replacePage(overview)
 	// The uncommitted changes show at once, so the window always has a
 	// review. A clean working tree leaves them once git answers.
 	app.setScope(gitx.Scope{Kind: gitx.ScopeUncommitted})
@@ -635,11 +636,14 @@ func (app *app) reload() {
 	app.load(loadAgain.scope, loadAgain.fresh)
 }
 
-// enterScope makes s, with its review rev, the scope the window shows.
+// enterScope makes s, with its review rev, the scope the window shows, on
+// the page the reviewer looks at.
 func (app *app) enterScope(scope gitx.Scope, rev *review.Review) {
+	carried := app.carriedPage()
 	if app.leaveReview() {
 		app.saveReview()
 	}
+	app.replacePage(carried)
 	app.reviews.Get().ClearAdopted()
 	app.reviews.Notify()
 	app.scope.Set(scope)
@@ -649,11 +653,11 @@ func (app *app) enterScope(scope gitx.Scope, rev *review.Review) {
 
 // load reads the changes of s, with the files the first page shows.
 // Until they land the window keeps what it shows, under a spinner. A new
-// scope opens with its own review on its overview.
+// scope opens with its own review.
 func (app *app) load(scope gitx.Scope, fresh bool) {
 	rev, page := app.rev.Get(), app.page()
 	if fresh {
-		rev, page = app.reviews.Get().Of(app.repo.Get().Root, scope), overview
+		rev, page = app.reviews.Get().Of(app.repo.Get().Root, scope), app.carriedPage()
 	}
 	if !app.loader.shown {
 		if fresh {
@@ -677,7 +681,11 @@ func (app *app) scopeLanded(ld landing) {
 	if app.loaded.Get().loadErr != "" {
 		return
 	}
+	carried := app.page()
 	app.settle(ld.cont.Decide(app.rev.Get(), app.runner.reviewBusy))
+	if ld.fresh {
+		app.landOn(carried)
+	}
 	for p, c := range ld.first {
 		if app.loaded.Get().diffs[p] != nil {
 			app.setContents(c.change, c.oldText, c.newText, c.err)
