@@ -11,7 +11,7 @@ import (
 // turn white while the sidebar has the focus and its row is blue.
 func TestCountsOnTheFocusedRow(t *testing.T) {
 	app := newTestApp(t)
-	app.goTo(page{kindFile, "cache/cache.go"})
+	app.openInCode(page{kindFile, "cache/cache.go"})
 	tt := ui.NewTester(app.view, 1300, 800)
 	tt.SetScale(2)
 	tt.Frame()

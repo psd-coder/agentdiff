@@ -160,8 +160,7 @@ func (app *app) sidebar() {
 		}, func() {
 			ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), sidebarBackground(), style.BorderColor(style.Palette.Border), style.BorderWidth(1, 0, 0, 0)).Children(func() {
 				app.scopeHeader()
-				app.reviewNav()
-				app.fileNav()
+				app.tabs()
 			})
 		}).Reset(scopePercent).Style(style.Grow(1), style.MinHeight(0), style.Width(style.Fill))
 	})
@@ -436,7 +435,8 @@ func (app *app) scopeHeader() {
 			if totals.files == 0 {
 				return
 			}
-			ui.Row().Style(style.Gap(space(2))).Children(func() {
+			ui.ButtonBase().Style(style.Gap(space(2)), style.Radius(radiusSmall), style.Justify(style.Start), style.Hover(style.Background(style.Palette.SurfaceHover))).
+				Label("Changed files").Tooltip("Open all files diff").OnClick(func() { app.openPage(page{kind: kindAll}) }).Children(func() {
 				smallCaption(plural(totals.files, "file"))
 				diffStat(totals.additions, totals.deletions).Style(style.FontSize(fontTiny))
 				smallCaption(fmt.Sprintf("%d of %d viewed", totals.viewed, totals.files))
@@ -448,7 +448,15 @@ func (app *app) scopeHeader() {
 // navSidebar is a sidebar whose items open pages. items makes its items
 // with end, which makes what follows the label of the item of a page.
 func (app *app) navSidebar(items func(end func(item page, fn func()))) ui.Element {
-	chosen := bound(func() string { return app.page().String() })
+	chosen := bound(func() string {
+		// A file is a row of the Code tab only. The other tabs keep the row
+		// it was opened from.
+		here := app.nav.Get()
+		if here.tab == tabCode {
+			return here.page.String()
+		}
+		return here.from.String()
+	})
 	focused := ui.NewSignal(false)
 	end := func(item page, fn func()) {
 		rowEnd(func() bool { return focused.Get() && chosen.Get() == item.String() }, fn)
@@ -460,13 +468,38 @@ func (app *app) navSidebar(items func(end func(item page, fn func()))) ui.Elemen
 		OnChange(func() { app.goTo(parsePage(chosen.Peek())) })
 }
 
-func (app *app) reviewNav() {
-	tip := func(text, id string) func() string { return func() string { return app.keyTip(text, id) } }
+// tabs are the tabs of the sidebar, under the changes they are about.
+func (app *app) tabs() {
+	chosen := bound(func() int { return int(app.nav.Get().tab) })
+	names := []string{"Walkthrough", "Code", "Comments"}
+	ui.Row().Style(style.Padding(space(2.5), space(2.5), 0, space(2.5)), style.NoShrink(true)).Children(func() {
+		bar := ui.Segmented(chosen, names...)
+		bar.Label("Sidebar").Style(style.Width(style.Fill), style.FontSize(fontSmall)).
+			OnChange(func() { app.openTab(tab(chosen.Peek())) })
+		for index, id := range []string{"go-overview", "go-all", "go-threads"} {
+			bar.Choice(index).Style(style.Basis(style.Auto), style.Grow(1), style.Shrink(1), style.Padding(space(1), space(1.5)), style.Gap(space(1))).
+				Tooltip(func() string { return app.keyTip(names[index], id) })
+		}
+		bar.Choice(int(tabWalkthrough)).Children(func() { app.targetMark(review.TargetOverview) })
+		bar.Choice(int(tabComments)).Children(func() { countBadge(app.openComments) })
+	})
+	ui.DynamicOn(func() tab { return app.nav.Get().tab }, func(tab tab) {
+		switch tab {
+		case tabWalkthrough:
+			app.walkNav()
+		case tabCode:
+			app.fileNav()
+		case tabComments:
+			app.commentNav()
+		}
+	})
+}
+
+func (app *app) walkNav() {
 	app.navSidebar(func(end func(page, func())) {
-		sidebarHeading("Review", nil)
 		ui.SidebarItem(overview.String(), overviewIcon, "Overview").Children(func() {
 			end(overview, func() { app.targetMark(review.TargetOverview) })
-		}).Tooltip(tip("Overview", "go-overview")).ContextMenu(func(m *ui.Menu) {
+		}).ContextMenu(func(m *ui.Menu) {
 			app.cmdMenu(m, "", "explain", "stop-overview", "regenerate-overview", "overview-log", "", "start-over")
 		})
 		ui.For(app.walkItems, func(item walkItem) string { return item.id }, func(item walkItem) {
@@ -477,16 +510,31 @@ func (app *app) reviewNav() {
 				app.cmdMenu(m, item.id, "stop-walk", "regenerate-walk", "walk-log", "", "delete-walk")
 			})
 		})
-		ui.SidebarItem(page{kind: kindAll}.String(), filesIcon, "All files diff").Tooltip(tip("All files diff", "go-all"))
+	}).Style(style.Grow(1), style.Shrink(1), style.MinHeight(0)).Label("Walkthrough")
+}
+
+func (app *app) commentNav() {
+	app.navSidebar(func(end func(page, func())) {
 		threads := page{kind: kindThreads}
-		ui.SidebarItem(threads.String(), messageIcon, "Questions & comments").Tooltip(tip("Questions & comments", "go-threads")).Children(func() {
+		ui.SidebarItem(threads.String(), messageIcon, "Questions & comments").Children(func() {
 			end(threads, func() { countBadge(func() int { return len(app.rev.Get().Threads) }) })
 		})
 		feedback := page{kind: kindFeedback}
-		ui.SidebarItem(feedback.String(), sendIcon, "Feedback").Tooltip(tip("Feedback", "go-feedback")).Children(func() {
+		ui.SidebarItem(feedback.String(), sendIcon, "Feedback").Children(func() {
 			end(feedback, func() { countBadge(app.feedbackCount) })
 		})
-	}).Style(style.NoShrink(true)).Label("Review")
+	}).Style(style.Grow(1), style.Shrink(1), style.MinHeight(0)).Label("Comments")
+}
+
+// openComments counts the comments that are not resolved.
+func (app *app) openComments() int {
+	count := 0
+	for _, thread := range app.rev.Get().Threads {
+		if !thread.Resolved && len(thread.Messages) > 0 {
+			count++
+		}
+	}
+	return count
 }
 
 func (app *app) feedbackCount() int {
@@ -517,7 +565,7 @@ func (app *app) walkItems() []walkItem {
 		}
 	}
 	top := ""
-	if ov := app.versionOn(app.page()); ov != nil {
+	if ov := app.versionOn(app.nav.Get().from); ov != nil {
 		top = ov.ID
 	}
 	under(top, 1)
@@ -602,6 +650,7 @@ func (app *app) fileNav() {
 		})
 	})
 	app.navSidebar(func(end func(page, func())) {
+		ui.SidebarItem(page{kind: kindAll}.String(), filesIcon, "All files diff")
 		ui.For(app.groupItems, func(g groupItem) string { return g.id }, func(g groupItem) {
 			files := func() {
 				ui.For(func() []fileItem { return app.fileItems(g.id) }, func(f fileItem) string { return f.path }, func(f fileItem) {

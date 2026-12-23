@@ -12,8 +12,24 @@ func (app *app) page() page { return app.nav.Get().page }
 
 func (app *app) goTo(page page) { app.nav.Update(func(nav *navigation) { nav.goTo(page) }) }
 
-func (app *app) replacePage(page page) {
-	app.nav.Update(func(nav *navigation) { nav.replace(page) })
+func (app *app) replacePlace(to place) {
+	app.nav.Update(func(nav *navigation) { nav.replace(to) })
+}
+
+// openTab opens the tab on the page last shown in it.
+func (app *app) openTab(tab tab) {
+	app.nav.Update(func(nav *navigation) { nav.openTab(tab, app.pageGone) })
+}
+
+// focusTab opens the tab and puts the keyboard focus on its page.
+func (app *app) focusTab(tab tab) {
+	app.openTab(tab)
+	app.pageFocus.Set(true)
+}
+
+// openInCode opens a page of files in the Code tab, which lists them.
+func (app *app) openInCode(files page) {
+	app.nav.Update(func(nav *navigation) { nav.open(place{page: files, tab: tabCode, from: files}) })
 }
 
 func (app *app) goBack() { app.nav.Update(func(nav *navigation) { nav.back(app.pageGone) }) }
@@ -53,33 +69,12 @@ func (app *app) pageGone(page page) bool {
 	return false
 }
 
-// carriedPage is the page another scope opens on. It is the page on
-// screen, or the Overview for a page that belongs to one review: a walk,
-// an earlier review or a version of the overview.
-func (app *app) carriedPage() page {
-	switch current := app.page(); current.kind {
-	case kindThreads, kindFeedback, kindAll, kindFile, kindGroup:
-		return current
-	case kindOverview, kindWalk, kindArchived:
-	}
-	return overview
-}
-
-// landOn shows the carried page once the changes of the scope are read.
-// All files diff stands in for a file or a group the scope does not have.
-func (app *app) landOn(carried page) {
-	if (carried.kind == kindFile || carried.kind == kindGroup) && app.pageGone(carried) {
-		carried = page{kind: kindAll}
-	}
-	app.replacePage(carried)
-}
-
 // leaveGone forgets the gone pages in Back and Forward, and replaces a
-// gone page on screen with the Overview.
+// gone page on screen with the first page of its tab.
 func (app *app) leaveGone() {
 	app.nav.Update(func(nav *navigation) { nav.forget(app.pageGone) })
 	if app.pageGone(app.page()) {
-		app.replacePage(overview)
+		app.replacePlace(app.nav.Get().tab.home())
 	}
 }
 

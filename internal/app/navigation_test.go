@@ -57,6 +57,14 @@ func visit(pages ...page) *navigation {
 	return navigation
 }
 
+func pagesOf(places []place) []page {
+	var pages []page
+	for _, p := range places {
+		pages = append(pages, p.page)
+	}
+	return pages
+}
+
 func TestBackAndForwardReturnThroughThePages(t *testing.T) {
 	navigation := visit(pageA, pageB)
 	navigation.back(noneGone)
@@ -112,7 +120,7 @@ func TestForwardSkipsGonePages(t *testing.T) {
 }
 
 func TestBackWithOnlyGonePagesStays(t *testing.T) {
-	navigation := &navigation{page: pageB, history: []page{pageA}}
+	navigation := &navigation{page: pageB, history: []place{{page: pageA}}}
 	navigation.back(goneOf(pageA))
 	if navigation.page != pageB {
 		t.Errorf("back = %+v", navigation.page)
@@ -122,7 +130,7 @@ func TestBackWithOnlyGonePagesStays(t *testing.T) {
 func TestReplaceAddsNoEntry(t *testing.T) {
 	navigation := visit(pageA, pageB)
 	navigation.back(noneGone)
-	navigation.replace(pageC)
+	navigation.replace(navigation.follow(pageC))
 	navigation.back(noneGone)
 	if navigation.page != overview {
 		t.Errorf("back = %+v", navigation.page)
@@ -139,7 +147,7 @@ func TestForgetRemovesGonePagesFromBackAndForward(t *testing.T) {
 	navigation.back(noneGone)
 	navigation.back(noneGone)
 	navigation.forget(goneOf(pageC))
-	if slices.Contains(navigation.history, pageC) || slices.Contains(navigation.ahead, pageC) {
+	if slices.Contains(pagesOf(navigation.history), pageC) || slices.Contains(pagesOf(navigation.ahead), pageC) {
 		t.Errorf("history %+v, ahead %+v", navigation.history, navigation.ahead)
 	}
 	navigation.forward(noneGone)
@@ -150,7 +158,7 @@ func TestForgetRemovesGonePagesFromBackAndForward(t *testing.T) {
 
 func TestBackSkipsTheTopEqualToThePageAfterReplace(t *testing.T) {
 	navigation := visit(pageA, pageC)
-	navigation.replace(pageA)
+	navigation.replace(navigation.follow(pageA))
 	if previous, _ := navigation.prev(noneGone); previous != overview {
 		t.Errorf("prev = %+v", previous)
 	}
@@ -169,7 +177,7 @@ func TestPrevNamesThePageBackOpens(t *testing.T) {
 	}{
 		{"plain", visit(pageA, pageB), noneGone, true},
 		{"gone top", visit(pageA, pageB, pageC), goneOf(pageB), true},
-		{"all gone", &navigation{page: pageC, history: []page{pageA, pageB}}, goneOf(pageA, pageB), false},
+		{"all gone", &navigation{page: pageC, history: []place{{page: pageA}, {page: pageB}}}, goneOf(pageA, pageB), false},
 		{"empty", &navigation{}, noneGone, false},
 	} {
 		prev, ok := tc.nav.prev(tc.gone)
@@ -219,5 +227,56 @@ func TestHistoryKeepsTheLastPages(t *testing.T) {
 	}
 	if len(navigation.history) != maxHistory {
 		t.Errorf("history holds %d pages", len(navigation.history))
+	}
+}
+
+func TestFileOpensInTheTabOnScreen(t *testing.T) {
+	navigation := visit(pageC, pageA)
+	if navigation.tab != tabWalkthrough || navigation.from != pageC {
+		t.Errorf("a file opened from a walk is in tab %d, from %+v", navigation.tab, navigation.from)
+	}
+	navigation = visit(page{kind: kindAll}, pageA)
+	if navigation.tab != tabCode {
+		t.Errorf("a file opened from all files is in tab %d", navigation.tab)
+	}
+}
+
+func TestTabOpensItsLastPage(t *testing.T) {
+	all := page{kind: kindAll}
+	navigation := visit(pageC, all, pageA)
+	navigation.openTab(tabWalkthrough, noneGone)
+	if navigation.page != pageC {
+		t.Fatalf("the walkthrough tab opened %+v, want its walk", navigation.page)
+	}
+	navigation.openTab(tabCode, noneGone)
+	if navigation.page != pageA {
+		t.Fatalf("the code tab opened %+v, want its file", navigation.page)
+	}
+	navigation.openTab(tabCode, noneGone)
+	if navigation.page != all {
+		t.Fatalf("the code tab on screen opened %+v, want all files", navigation.page)
+	}
+	navigation.openTab(tabWalkthrough, goneOf(pageC))
+	if navigation.page != overview {
+		t.Errorf("the walkthrough tab opened %+v, want the overview for a gone walk", navigation.page)
+	}
+}
+
+func TestCommentsTabOpensOnItsFirstPage(t *testing.T) {
+	navigation := visit(page{kind: kindThreads}, pageA, overview)
+	navigation.openTab(tabComments, noneGone)
+	if navigation.page != (page{kind: kindThreads}) {
+		t.Errorf("the comments tab opened %+v", navigation.page)
+	}
+}
+
+func TestBackReturnsToTheTab(t *testing.T) {
+	navigation := visit(pageA)
+	navigation.openTab(tabCode, noneGone)
+	navigation.goTo(pageA)
+	navigation.back(noneGone)
+	navigation.back(noneGone)
+	if navigation.page != pageA || navigation.tab != tabWalkthrough {
+		t.Errorf("back opened %+v in tab %d, want the file in the walkthrough tab", navigation.page, navigation.tab)
 	}
 }

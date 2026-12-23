@@ -212,8 +212,8 @@ func (app *app) commands() []*command {
 			can: func(string) bool { _, ok := app.backPage(); return ok }},
 		{id: "forward", title: "Forward", keys: "CmdOrCtrl+]", run: func(string) { app.goForward() },
 			can: func(string) bool { _, ok := app.forwardPage(); return ok }},
-		{id: "go-overview", title: "Overview", keys: "CmdOrCtrl+1", run: func(string) { app.openPage(overview) }},
-		{id: "go-all", title: "All Files Diff", keys: "CmdOrCtrl+2", run: func(string) { app.openPage(page{kind: kindAll}) }},
+		{id: "go-overview", title: "Walkthrough", keys: "CmdOrCtrl+1", run: func(string) { app.focusTab(tabWalkthrough) }},
+		{id: "go-all", title: "Code", keys: "CmdOrCtrl+2", run: func(string) { app.focusTab(tabCode) }},
 		{id: "go-threads", title: "Questions & Comments", keys: "CmdOrCtrl+3", run: func(string) { app.openPage(page{kind: kindThreads}) }},
 		{id: "go-feedback", title: "Feedback", keys: "CmdOrCtrl+4", run: func(string) { app.openPage(page{kind: kindFeedback}) }},
 		{id: "next-file", title: "Next File", keys: "Alt+CmdOrCtrl+Down", run: func(string) { app.stepFile(1) }},
@@ -470,6 +470,7 @@ func (app *app) focusChanges() {
 func (app *app) focusFiles() {
 	app.focus.Set("files")
 	if file, ok := app.targetFile(); ok && app.listed(file) {
+		app.openInCode(app.page())
 		return
 	}
 	if groupID, ok := app.targetGroup(); ok && !app.cfg.Get().FlatFiles && slices.ContainsFunc(app.groupFiles(groupID), app.listed) {
@@ -477,7 +478,7 @@ func (app *app) focusFiles() {
 	}
 	for _, f := range app.fileOrder() {
 		if app.listed(f) {
-			app.goTo(page{kindFile, f})
+			app.openInCode(page{kindFile, f})
 			return
 		}
 	}

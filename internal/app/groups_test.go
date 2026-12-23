@@ -22,7 +22,7 @@ func finishOverview(t *testing.T, app *app, groupsJSON string) {
 
 // TestGroupPageKeepsGroupAfterOverview opens a directory group page and
 // lets an overview with other groups finish: the page keeps the group
-// with its title, and turns into the Overview when the title is gone,
+// with its title, and turns into All files diff when the title is gone,
 // which Back does not return to.
 func TestGroupPageKeepsGroupAfterOverview(t *testing.T) {
 	app := newTestApp(t)
@@ -43,10 +43,10 @@ func TestGroupPageKeepsGroupAfterOverview(t *testing.T) {
 
 	finishOverview(t, app, `[{"title": "Keys", "files": ["cache/cache.go"]}, {"title": "Handler", "files": ["api/handler.go"]}]`)
 	tt.Frame()
-	if app.page() != overview || !shows(tt, "Review order") {
+	if app.page() != (page{kind: kindAll}) || !shows(tt, "Keys") {
 		t.Fatalf("page %q, texts %q", app.page().String(), tt.Texts())
 	}
-	if !slices.Equal(app.nav.Get().history, []page{overview}) {
+	if !slices.Equal(pagesOf(app.nav.Get().history), []page{overview}) {
 		t.Errorf("history %+v keeps the gone group pages", app.nav.Get().history)
 	}
 }
@@ -75,6 +75,7 @@ func TestDuplicateTitlesGetOwnPageAndOpenState(t *testing.T) {
 	app.rev.Get().Overview = &review.Overview{ID: "ov", Markdown: "x", Groups: []review.Group{
 		{Title: "Tests", Files: []string{"cache/cache.go"}}, {Title: "Tests", Files: []string{"api/handler.go"}},
 	}}
+	app.openTab(tabCode)
 	tt := ui.NewTester(app.view, 1300, 800)
 	tt.Frame()
 	if err := tt.Click("Hide files"); err != nil {
